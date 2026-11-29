@@ -147,7 +147,7 @@ onMounted(() => {
   width: 100%;
   margin-right: 2rem;
   justify-self: end;           /* 우측 정렬 느낌 */
-  padding-top: 2rem; /* 콘텐츠를 아래로 이동 */
+  padding-top: calc(2rem + var(--website-page-title-inset));
   min-height: 0; /* 그리드 아이템 내부 스크롤 허용 */
   height: 100%;
   overflow-y: auto;

@@ -77,11 +77,11 @@ const copy = useWebsiteCopy({
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: start;
   gap: 2rem;
-  margin-top: 1.5rem;
+  margin-top: calc(1rem + var(--website-page-title-inset));
 }
 .album-artwork { margin: 0; }
 .album-artwork img { display: block; width: 100%; height: auto; aspect-ratio: 1; }
-.album-details { min-width: 0; }
+.album-details { min-width: 0; margin-top: -0.3125rem; }
 .album-format { margin: 0 0 0.75rem; color: #707070; font-size: 0.8rem; letter-spacing: 0.1em; }
 .album-details h2 { margin: 0 0 1.25rem; font-size: clamp(1.75rem, 2.5vw, 2.5rem); line-height: 1.15; font-weight: 400; }
 .album-description, .album-shipping, .album-order p { color: #555; font-size: 0.95rem; line-height: 1.7; margin: 0; }
@@ -133,5 +133,6 @@ const copy = useWebsiteCopy({
   .shop-content { padding: 0; height: auto; max-width: 100%; overflow: visible; }
   .album-product { grid-template-columns: minmax(0, 1fr); margin-top: 1rem; gap: 1.5rem; }
   .album-artwork, .album-details { max-width: 100%; }
+  .album-details { margin-top: 0; }
 }
 </style>

@@ -636,7 +636,13 @@ body.events-section-active .sns-link {
 
 /* Shared website controls */
 /* Public pages reserve the same footer space; Home keeps its full-page layout. */
-.public-page-shell { --website-footer-space: calc(4rem + env(safe-area-inset-bottom, 0px)); }
+.public-page-shell {
+  --website-footer-space: calc(4rem + env(safe-area-inset-bottom, 0px));
+  --website-page-title-size: clamp(2.5rem, calc(6vw - 0.6rem), 4.5rem);
+  /* Jost's uppercase letters start below the top of the title's line box. */
+  --website-page-title-inset: calc(var(--website-page-title-size) * 0.12);
+  --website-page-copy-inset: max(0px, var(--website-page-title-inset) - 0.375rem);
+}
 @media (min-width: 48.001rem) and (max-width: 60rem) {
   .public-page-shell { --website-footer-space: calc(6rem + env(safe-area-inset-bottom, 0px)); }
 }
@@ -646,7 +652,7 @@ body.events-section-active .sns-link {
 .sns-links { align-items: center; flex-wrap: wrap; max-width: calc(100vw - 2rem); }
 body.has-fullpage-scroll:not(.events-section-active) .sns-links { visibility: hidden; opacity: 0 !important; pointer-events: none !important; }
 .website-page-title {
-  font-size: clamp(2.5rem, calc(6vw - 0.6rem), 4.5rem);
+  font-size: var(--website-page-title-size);
   font-weight: 400;
   letter-spacing: 0.12em;
   line-height: 1;

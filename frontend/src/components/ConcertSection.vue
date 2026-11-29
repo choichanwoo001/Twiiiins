@@ -104,7 +104,7 @@ function hasEventDetails(event) {
   color: var(--color-text-tertiary); /* #666 */
   margin: 0;
   font-weight: 500;
-  padding-top: 1.5rem;
+  padding-top: var(--concert-section-heading-padding, 1.5rem);
 }
 
 .events-list {
