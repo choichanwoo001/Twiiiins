@@ -60,10 +60,15 @@ public abstract class CmsApiContract {
             try {
                 mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.data."+r.key()).value(r.input().get(r.key())));
                 Map<String,Object> update = new HashMap<>(r.input()); update.put(r.key(), "Updated 한국어 Grüße");
-                if (r.path().endsWith("/news")) update.put("version", created.path("version").asLong());
-                data(body(put(path), update));
+                boolean versioned = !r.path().endsWith("/photos/groups");
+                if (versioned) update.put("version", created.path("version").asLong());
+                JsonNode updated = data(body(put(path), update));
                 // A fresh request must observe committed state, not only a success response.
                 mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.data."+r.key()).value("Updated 한국어 Grüße"));
+                if (versioned) {
+                    assertTrue(updated.path("version").asLong() > created.path("version").asLong());
+                    mvc.perform(body(put(path), update).with(user("admin").roles("ADMIN"))).andExpect(status().isConflict());
+                }
                 var invalid = new HashMap<>(update); invalid.put(r.key(), "x".repeat(256));
                 mvc.perform(body(put(path),invalid).with(user("admin").roles("ADMIN"))).andExpect(status().isBadRequest());
                 mvc.perform(get(path)).andExpect(jsonPath("$.data."+r.key()).value("Updated 한국어 Grüße"));

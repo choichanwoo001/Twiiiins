@@ -24,4 +24,7 @@ public class DownloadFile {
     
     @Column(name = "display_order")
     private Integer displayOrder;
+
+    @Version
+    private Long version;
 }

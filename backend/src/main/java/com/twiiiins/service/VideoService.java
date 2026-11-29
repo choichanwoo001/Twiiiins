@@ -58,10 +58,14 @@ public class VideoService {
     public VideoDto updateVideo(@NonNull Long id, @NonNull VideoUpdateRequest request) {
         final Video video = videoRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Video not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), video.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Video changed. Reload before saving.");
+        }
         
         videoMapper.updateEntityFromUpdateRequest(request, video);
         
-        final Video savedVideo = translations.capture(videoRepository.save(video));
+        final Video savedVideo = translations.capture(videoRepository.saveAndFlush(video));
         return videoMapper.toDto(savedVideo);
     }
     

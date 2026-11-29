@@ -46,5 +46,8 @@ public class Concert {
     @Column(name = "is_past", nullable = false)
     @JsonProperty("isPast")
     private Boolean isPast = false;
+
+    @Version
+    private Long version;
 }
 
