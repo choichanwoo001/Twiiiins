@@ -1,0 +1,66 @@
+name: CI/CD speed benchmark
+
+on:
+  push:
+    branches:
+      - 'codex/ci-cd-speed-benchmark'
+    paths-ignore:
+      - 'README.md'
+      - 'assets/**'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+    with:
+      upload-backend-jar: true
+
+
+  build-backend:
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download verified backend JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-backend-jar
+          path: backend/build/libs
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ARM64 image and export OCI archive
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          platforms: linux/arm64
+          tags: twiiiins-benchmark:arm64
+          cache-from: type=gha
+          outputs: type=oci,dest=/tmp/twiiiins-backend.tar
+          provenance: false
+
+      - name: Verify exported image architecture
+        run: |
+          python3 - <<'PY'
+          import json
+          import tarfile
+
+          with tarfile.open('/tmp/twiiiins-backend.tar') as archive:
+              def read_json(path):
+                  return json.load(archive.extractfile(path))
+
+              def read_blob(digest):
+                  return read_json('blobs/' + digest.replace(':', '/', 1))
+
+              [entry] = read_json('index.json')['manifests']
+              configuration = read_blob(read_blob(entry['digest'])['config']['digest'])
+              assert (configuration['os'], configuration['architecture']) == ('linux', 'arm64')
+          PY
