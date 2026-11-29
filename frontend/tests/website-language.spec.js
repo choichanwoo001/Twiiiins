@@ -1,6 +1,57 @@
 import { test, expect, emptyApiResponse, publicApi } from './support/fixtures'
 import content from '../src/translations/content.json' with { type: 'json' }
 
+const publicTitlePages = [
+  { path: '/about', body: '.about-content-section', en: 'ABOUT', de: 'ÜBER UNS' },
+  { path: '/projects', body: '.projects-content', en: 'PROJECTS', de: 'PROJEKTE' },
+  { path: '/concerts', body: '.events-container', en: 'CONCERT', de: 'KONZERTE' },
+  { path: '/contact', body: '.contact-content', en: 'CONTACT', de: 'KONTAKT' },
+  { path: '/shop', body: '.shop-content', en: 'SHOP', de: 'SHOP' },
+  { path: '/news', body: '.news-page-body', en: 'NEWS', de: 'NEUIGKEITEN' },
+]
+
+for (const language of ['en', 'de']) {
+  test(`public page titles use a shared size and fit on one line in ${language}`, async ({ page, isMobile }) => {
+    await publicApi(page)
+    await page.addInitScript(value => {
+      if (window === window.top) localStorage.setItem('twiiiins-website-language', value)
+    }, language)
+    const widths = isMobile ? [390, 360, 320] : [1440, 1366, 1200, 1009, 900, 769, 768]
+    const fontSizes = new Map()
+
+    for (const { path, body, [language]: label } of publicTitlePages) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' })
+      const title = page.getByRole('heading', { level: 1, name: label, exact: true })
+      await expect(title).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 891 })
+        const layout = await title.evaluate((heading, bodySelector) => {
+          const text = document.createRange()
+          text.selectNodeContents(heading)
+          const { left, right } = text.getBoundingClientRect()
+          return {
+            lines: text.getClientRects().length,
+            left,
+            right,
+            fontSize: getComputedStyle(heading).fontSize,
+            bodyLeft: document.querySelector(bodySelector).getBoundingClientRect().left,
+            viewportWidth: document.documentElement.clientWidth,
+          }
+        }, body)
+        const context = `${label} at ${width}px`
+        expect(layout.lines, context).toBe(1)
+        expect(layout.left, context).toBeGreaterThanOrEqual(0)
+        expect(layout.right, context).toBeLessThanOrEqual(layout.viewportWidth)
+        if (width > 768) expect(layout.right, context).toBeLessThanOrEqual(layout.bodyLeft)
+        if (!fontSizes.has(width)) fontSizes.set(width, layout.fontSize)
+        expect(layout.fontSize, context).toBe(fontSizes.get(width))
+      }
+    }
+  })
+}
+
 const projectDescription = Object.keys(content.projects.descriptions)[0]
 const review = Object.keys(content.projects['reviews.text'])[0]
 const newsDescription = Object.keys(content.news.description)[0]
@@ -138,7 +189,7 @@ test('media tabs and shop preserve German selection without changing edited sour
   await expect(page.locator('.album-description')).toContainText('Hol dir dein physisches Exemplar')
 })
 
-test('home and unsubscribe preserve language changes across navigation', async ({ page }) => {
+test('home and unsubscribe preserve language changes across navigation', async ({ page, isMobile }) => {
   await mockWebsite(page)
   await page.goto('/about')
   await selectLanguage(page, 'Deutsch')
@@ -148,7 +199,12 @@ test('home and unsubscribe preserve language changes across navigation', async (
   await expect(header).toBeVisible()
   await expect(languageSwitch).toBeInViewport()
   await expect(page.locator('.hero-description')).toContainText('modernes, dynamisches Violinduo')
-  await page.locator('.home').evaluate(el => el.scrollTo({ top: el.clientHeight, behavior: 'instant' }))
+  if (isMobile) await page.locator('.home').evaluate(el => el.scrollTo({ top: el.clientHeight, behavior: 'instant' }))
+  else {
+    const indicator = page.getByRole('button', { name: 'Kommende Veranstaltungen', exact: true })
+    await indicator.press('Enter')
+    await expect(indicator).toHaveAttribute('aria-current', 'true')
+  }
   await expect(header).toBeHidden()
   await expect(languageSwitch).toBeHidden()
   await expect(page.locator('.sns-links')).toBeVisible()
@@ -162,6 +218,7 @@ test('home and unsubscribe preserve language changes across navigation', async (
   await expect(page.getByRole('status')).toContainText('You have been unsubscribed.')
   await selectLanguage(page, 'Deutsch')
   await expect(page.getByRole('status')).toContainText('Sie wurden abgemeldet.')
+  await expect(page.getByRole('link', { name: 'Zurück zu den Neuigkeiten' })).toHaveAttribute('href', '/news')
 })
 
 test('header dropdown fits narrow screens and empty-state copy is German', async ({ page }) => {

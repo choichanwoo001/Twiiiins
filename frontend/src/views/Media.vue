@@ -2,50 +2,26 @@
   <div class="media">
     <!-- 왼쪽 네비게이션 (모바일에서는 숨김) -->
     <div class="media-nav" v-if="!isMobile">
-      <div class="nav-item main-title"
-           :class="{ active: activeSection === 'music' || activeSection === '' }"
-           @click="navigateToSection('music')">
-        <h1>{{ t('MUSIC') }}</h1>
-      </div>
-      <div class="nav-item" 
-           :class="{ active: activeSection === 'videos' }"
-           @click="navigateToSection('videos')">
-        <h2>{{ t('VIDEOS') }}</h2>
-      </div>
-      <div class="nav-item" 
-           :class="{ active: activeSection === 'photos' }"
-           @click="navigateToSection('photos')">
-        <h2>{{ t('PHOTOS') }}</h2>
-      </div>
-      <div v-if="EQUIPMENT_ENABLED" class="nav-item"
-           :class="{ active: activeSection === 'equipment' }"
-           @click="navigateToSection('equipment')">
-        <h2>{{ t('EQUIPMENT') }}</h2>
-      </div>
+      <RouterLink
+        v-for="section in mediaSections" :key="section"
+        class="nav-item" :class="{ 'main-title': section === 'music', active: activeSection === section }"
+        :to="{ query: { ...route.query, section } }" replace
+        :aria-current-value="activeSection === section ? 'page' : null"
+      >
+        <component :is="section === 'music' ? 'h1' : 'h2'">{{ t(section.toUpperCase()) }}</component>
+      </RouterLink>
     </div>
 
     <!-- 모바일 네비게이션 -->
     <div class="mobile-nav" v-if="isMobile">
-      <div class="mobile-nav-item"
-           :class="{ active: activeSection === 'music' || activeSection === '' }"
-           @click="navigateToSection('music')">
-        {{ t('MUSIC') }}
-      </div>
-      <div class="mobile-nav-item" 
-           :class="{ active: activeSection === 'videos' }"
-           @click="navigateToSection('videos')">
-        {{ t('VIDEOS') }}
-      </div>
-      <div class="mobile-nav-item" 
-           :class="{ active: activeSection === 'photos' }"
-           @click="navigateToSection('photos')">
-        {{ t('PHOTOS') }}
-      </div>
-      <div v-if="EQUIPMENT_ENABLED" class="mobile-nav-item"
-           :class="{ active: activeSection === 'equipment' }"
-           @click="navigateToSection('equipment')">
-        {{ t('EQUIPMENT') }}
-      </div>
+      <RouterLink
+        v-for="section in mediaSections" :key="section"
+        class="mobile-nav-item" :class="{ active: activeSection === section }"
+        :to="{ query: { ...route.query, section } }" replace
+        :aria-current-value="activeSection === section ? 'page' : null"
+      >
+        {{ t(section.toUpperCase()) }}
+      </RouterLink>
     </div>
 
     <!-- 메인 콘텐츠 영역 -->
@@ -58,7 +34,7 @@
               <img
                 :src="item.cover"
                 :srcset="getImageSrcset(item.cover)"
-                sizes="(max-width: 48rem) 33vw, 14vw"
+                sizes="auto, (max-width: 48rem) 33vw, 20vw"
                 :alt="translateContent('music', 'title', item.title, item)"
                 loading="lazy"
                 decoding="async"
@@ -171,12 +147,13 @@ import { getImageSrcset, handleResponsiveImageError } from '../utils/responsiveI
 import { logError } from '../utils/errorHandler'
 import { useMobile } from '../composables/useMobile' 
 
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { mediaAllowed, websiteLanguage, cookieSettingsOpen } from '../composables/useWebsitePreferences'
 import fallbackEquipmentImage from '../imgs/exphoto1.png'
 
 const route = useRoute()
-const router = useRouter()
+const mediaSections = ['music', 'videos', 'photos']
+if (EQUIPMENT_ENABLED) mediaSections.push('equipment')
 watch(() => route.query.lang, lang => {
   if (route.name === 'Media' && ['en', 'de'].includes(lang)) websiteLanguage.value = lang
 }, { immediate: true })
@@ -209,8 +186,6 @@ function onGalleryPhotoLoad(event) {
 onUnmounted(() => galleryResizeObserver.disconnect())
 
 watch(activeSection, () => galleryResizeObserver.disconnect())
-
-const navigateToSection = section => router.replace({ query: { ...route.query, section } })
 
 // 음악 데이터
 const musicItems = ref([])
@@ -375,7 +350,6 @@ const loadEquipment = async () => {
 .media-consent-placeholder { min-height: 15rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; padding: 2rem; background: #f5f1ec; }
 .video-embed:has(.media-consent-placeholder) { aspect-ratio: auto; }
 
-/* 데스크톱 스타일은 그대로 유지 */
 .media {
   display: flex;
   background-color: var(--color-background);
@@ -386,8 +360,8 @@ const loadEquipment = async () => {
 
 /* 왼쪽 네비게이션 */
 .media-nav {
-  width: 34.375rem;
-  padding: 2rem 2rem;
+  width: min(32vw, 34.375rem);
+  padding: 2rem 1rem 2rem 2rem;
   background-color: var(--color-background);
   display: flex;
   flex-direction: column;
@@ -395,24 +369,30 @@ const loadEquipment = async () => {
   justify-content: flex-start;
   gap: 1.5rem;
   flex-shrink: 0;
-  padding-top: 2rem;
 }
 
 .nav-item {
+  text-decoration: none;
+  max-width: 100%;
   cursor: pointer;
   transition: color 0.3s ease;
   text-align: left;
+  overflow-wrap: anywhere;
+}
+.nav-item:focus-visible, .mobile-nav-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+
+.nav-item :is(h1, h2) {
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
 }
 
 .nav-item h2 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
   font-weight: 300;
   letter-spacing: 0.12em;
   color: var(--color-accent);
   margin: 0;
   line-height: 1;
   text-transform: uppercase;
-  transition: all 0.5s ease;
+  transition: color 0.5s ease, font-weight 0.5s ease;
   position: relative;
 }
 
@@ -429,7 +409,6 @@ const loadEquipment = async () => {
 }
 
 .nav-item.main-title h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
   font-weight: 300;
   letter-spacing: 0.12em;
   color: var(--color-accent);
@@ -455,6 +434,7 @@ const loadEquipment = async () => {
   flex: 1;
   padding: 2rem 2rem 2rem 1rem;
   background-color: white;
+  min-width: 0;
   min-height: 0; /* flex 컨테이너 내부 스크롤 허용 */
   overflow-y: auto;
   overflow-x: hidden;
@@ -468,13 +448,16 @@ const loadEquipment = async () => {
 
 /* MUSIC 섹션 */
 .albums-grid {
+  --album-gap: 2rem;
+  --five-column-width: calc((100% - 4 * var(--album-gap)) / 5);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 2rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(7.5rem, var(--five-column-width))), 1fr));
+  gap: var(--album-gap);
 }
 
 .music-item {
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .music-cover {
@@ -712,6 +695,7 @@ const loadEquipment = async () => {
   }
 
   .mobile-nav-item {
+    text-decoration: none;
     font-size: 1.5rem;
     font-weight: 400;
     color: var(--color-text-secondary);
@@ -754,14 +738,10 @@ const loadEquipment = async () => {
   .music-title {
     font-size: 0.9rem;
     margin-bottom: 0.2rem;
-    word-break: break-all;
-    overflow-wrap: break-word;
   }
 
   .music-artist {
     font-size: 0.75rem;
-    word-break: break-all;
-    overflow-wrap: break-word;
   }
 
   /* Equipment Section Mobile Optimization */

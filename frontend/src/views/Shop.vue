@@ -1,6 +1,6 @@
 <template>
   <div class="shop">
-    <aside class="shop-title"><h1>{{ t('SHOP') }}</h1></aside>
+    <aside class="shop-title"><h1 class="website-page-title">{{ t('SHOP') }}</h1></aside>
     <main class="shop-content" :lang="websiteLanguage">
       <article class="album-product" aria-labelledby="album-title">
         <figure class="album-artwork">
@@ -49,7 +49,7 @@ const copy = useWebsiteCopy({
   color: #222;
   padding: 3rem 4rem 0 2rem;
   display: grid;
-  grid-template-columns: 1fr 2.2fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2.2fr);
   align-items: start;
   gap: 4rem;
   height: calc(100dvh - var(--navbar-height) - var(--website-footer-space));
@@ -58,12 +58,7 @@ const copy = useWebsiteCopy({
 }
 .shop-title { padding-top: 2rem; }
 .shop-title h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
   color: #60867e;
-  line-height: 1;
-  margin: 0;
 }
 .shop-content {
   min-width: 0;
@@ -112,8 +107,17 @@ const copy = useWebsiteCopy({
 .order-email { display: inline-block; margin-top: 0.75rem; font-size: 0.8rem; color: #555; overflow-wrap: anywhere; text-underline-offset: 0.2em; }
 .order-button:focus-visible, .order-email:focus-visible { outline: 2px solid #8b4513; outline-offset: 4px; }
 @media (max-width: 1100px) {
-  .album-product { grid-template-columns: minmax(0, 1fr); }
-  .album-artwork, .album-details { max-width: 28rem; }
+  .album-product {
+    grid-template-columns: minmax(0, calc(50vw - 13.75rem)) minmax(0, 1fr);
+    gap: clamp(1rem, 2.5vw, 2rem);
+  }
+}
+@media (48rem < width <= 60rem) {
+  .album-product { grid-template-columns: minmax(0, clamp(7.5rem, 17vw, 11rem)) minmax(0, 1fr); }
+  .album-details h2 { margin-bottom: 0.75rem; }
+  .album-price { margin-top: 1rem; }
+  .album-order { margin-top: 0.875rem; padding-top: 0.875rem; }
+  .order-button { margin-top: 0.75rem; }
 }
 @media (max-width: 768px) {
   .shop {
@@ -127,7 +131,7 @@ const copy = useWebsiteCopy({
   }
   .shop-title { padding-top: 0; }
   .shop-content { padding: 0; height: auto; max-width: 100%; overflow: visible; }
-  .album-product { margin-top: 1rem; gap: 1.5rem; }
+  .album-product { grid-template-columns: minmax(0, 1fr); margin-top: 1rem; gap: 1.5rem; }
   .album-artwork, .album-details { max-width: 100%; }
 }
 </style>

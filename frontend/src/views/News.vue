@@ -1,6 +1,6 @@
 <template>
   <div class="news-page">
-    <h1 class="news-page-title">{{ t('NEWS') }}</h1>
+    <h1 class="website-page-title news-page-title">{{ t('NEWS') }}</h1>
     <div class="news-page-body">
       <NewsletterSignup />
 
@@ -27,7 +27,7 @@
 
           <div :id="`news-details-${news.id}`" :hidden="!news.expanded" class="news-details">
             <template v-if="news.expanded">
-              <div v-if="news.bodyEn || news.bodyDe" class="news-description news-rich" v-html="newsBody(news)"></div>
+              <div v-if="news.bodyEn || news.bodyDe" class="news-description news-rich" v-html="newsBodyForDisplay(news)"></div>
               <p v-else-if="news.description" class="news-description">{{ translateContent('news', 'description', news.description, news) }}</p>
               <p v-for="(url, index) in news.videoUrls || []" :key="url">
                 <a :href="url" target="_blank" rel="noopener noreferrer">{{ t('Watch video') }} {{ index + 1 }} ↗</a>
@@ -74,6 +74,35 @@ const removeNavigationHook = router.afterEach((to, _, failure) => {
 })
 onUnmounted(removeNavigationHook)
 
+function isProseParagraph(element) {
+  if (!element?.matches('p') || !element.textContent.trim() || element.querySelector('a[href]')) return false
+  const emphasis = element.firstElementChild
+  return emphasis?.tagName !== 'STRONG' || emphasis.textContent.trim() !== element.textContent.trim()
+}
+
+function newsBodyForDisplay(news) {
+  const template = document.createElement('template')
+  template.innerHTML = newsBody(news)
+
+  // The published HTML can contain formatting newlines and empty paragraphs between prose blocks.
+  for (const paragraph of template.content.children) {
+    if (!isProseParagraph(paragraph)) continue
+    const spacers = []
+    let next = paragraph.nextSibling
+    while (next && (
+      (next.nodeType === Node.TEXT_NODE && !next.textContent.trim())
+      || (next.nodeType === Node.ELEMENT_NODE && next.matches('p:empty'))
+    )) {
+      spacers.push(next)
+      next = next.nextSibling
+    }
+    if (next?.nodeType === Node.ELEMENT_NODE && isProseParagraph(next)) {
+      spacers.forEach(node => node.remove())
+    }
+  }
+  return template.innerHTML
+}
+
 function formatNewsDate(date) {
   // The API publishes a calendar date. Keep the same day in every time zone.
   return date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3.$2.$1')
@@ -83,7 +112,7 @@ function formatNewsDate(date) {
 <style scoped>
 .news-page {
   display: grid;
-  grid-template-columns: minmax(min-content, 1fr) minmax(0, 2.2fr);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2.2fr);
   align-items: start;
   gap: clamp(1.5rem, 4.7vw, 4rem);
   padding: 5rem clamp(1.5rem, 4.7vw, 4rem) var(--website-footer-space) 2rem;
@@ -93,11 +122,6 @@ function formatNewsDate(date) {
   position: sticky;
   top: calc(var(--navbar-height) + 1.5rem);
   color: #943c31;
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  line-height: 1;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 .news-page-body {
@@ -177,14 +201,11 @@ function formatNewsDate(date) {
     padding: 4rem 1.5rem var(--website-footer-space);
   }
 
-  .news-page-title { position: static; font-size: 2.5rem; overflow-wrap: anywhere; }
+  .news-page-title { position: static; }
   .news-page-body { justify-self: stretch; }
   .news-thumbnail { width: clamp(4.75rem, 27vw, 7.5rem); }
   .news-title { font-size: 1.125rem; line-height: 1.4; }
   .news-expand { width: 1rem; height: 1rem; }
 }
 
-@media (max-width: 22.5rem) {
-  .news-page-title:lang(de) { font-size: min(2.5rem, 11.25vw); }
-}
 </style>

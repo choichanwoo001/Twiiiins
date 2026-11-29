@@ -8,7 +8,7 @@ const german = {
   MEDIA: 'MEDIEN', SHOP: 'SHOP', CONTACT: 'KONTAKT', MUSIC: 'MUSIK', VIDEOS: 'VIDEOS',
   PHOTOS: 'FOTOS', NEWS: 'NEUIGKEITEN', EQUIPMENT: 'AUSRÜSTUNG', REVIEWS: 'REZENSIONEN',
   'Open menu': 'Menü öffnen', 'Close menu': 'Menü schließen', 'Scroll to top': 'Nach oben scrollen',
-  'Upcoming Events': 'Kommende Veranstaltungen', 'Past Events': 'Vergangene Veranstaltungen',
+  'Introduction': 'Einführung', 'Upcoming Events': 'Kommende Veranstaltungen', 'Past Events': 'Vergangene Veranstaltungen',
   'UPCOMING EVENTS': 'KOMMENDE VERANSTALTUNGEN', 'No upcoming events.': 'Keine kommenden Veranstaltungen.',
   'No projects found.': 'Keine Projekte gefunden.', 'Image not found': 'Bild nicht gefunden',
   'Project image': 'Projektbild', Image: 'Bild',

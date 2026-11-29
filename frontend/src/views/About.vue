@@ -2,7 +2,7 @@
   <div class="about">
     <!-- 왼쪽: 타이틀 영역 -->
     <div class="about-title-section">
-      <h1>{{ t('ABOUT') }}</h1>
+      <h1 class="website-page-title">{{ t('ABOUT') }}</h1>
     </div>
 
     <!-- 오른쪽: 콘텐츠 영역 -->
@@ -87,13 +87,7 @@ const content = computed(() => translations[language.value])
 }
 
 .about-title-section h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
   color: #8B4513;
-  text-transform: uppercase;
-  line-height: 1;
-  margin: 0;
   text-align: left;
 }
 

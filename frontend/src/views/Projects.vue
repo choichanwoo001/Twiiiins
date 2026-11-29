@@ -2,23 +2,24 @@
   <div class="projects">
     <!-- 좌측 고정 타이틀 -->
     <aside class="projects-title">
-      <h1>{{ t('PROJECTS') }}</h1>
+      <h1 class="website-page-title">{{ t('PROJECTS') }}</h1>
     </aside>
 
     <!-- 우측 콘텐츠 -->
     <main class="projects-content">
       <!-- 프로젝트 목록 -->
       <div v-if="projects.length > 0" class="projects-list">
-        <div 
+        <component
+          :is="project.urlSlug ? RouterLink : 'div'"
           v-for="project in projects" 
-          :key="project.id" 
+          :key="project.id"
           class="project-item"
+          :to="project.urlSlug ? { name: 'ProjectDetail', params: { slug: project.urlSlug } } : undefined"
+          :aria-labelledby="project.urlSlug ? `project-title-${project.id}` : undefined"
         >
           <!-- 이미지 -->
           <figure 
             class="project-figure"
-            :class="{ 'clickable': project.urlSlug }"
-            @click="project.urlSlug ? goToProjectDetail(project.urlSlug) : null"
           >
             <img
               v-if="project.coverImageUrl"
@@ -37,21 +38,19 @@
 
           <!-- 캡션 행 -->
           <div class="project-caption">
-            <div class="caption-left">{{ translateContent('projects', 'title', project.title, project) }}</div>
+            <div :id="`project-title-${project.id}`" class="caption-left">{{ translateContent('projects', 'title', project.title, project) }}</div>
             <div 
               class="caption-right" 
               v-if="project.urlSlug"
             >
               <span 
                 class="caption-date"
-                @click.stop="goToProjectDetail(project.urlSlug)"
               >{{ formatDate(project.premiereDate, 'short', websiteLocale) }}</span>
               <span class="caption-separator">, </span>
               <span 
                 class="caption-location"
-                @click.stop="goToProjectDetail(project.urlSlug)"
               >{{ translateContent('projects', 'location', project.location, project) }}</span>
-              <svg class="caption-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <svg class="caption-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M7 17L17 7M17 7H9M17 7V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
@@ -59,7 +58,7 @@
               <span>{{ formatDate(project.premiereDate, 'short', websiteLocale) }}, {{ translateContent('projects', 'location', project.location, project) }}</span>
             </div>
           </div> 
-        </div>
+        </component>
       </div>
 
       <!-- 프로젝트가 없을 때 -->
@@ -73,13 +72,11 @@
 <script setup>
 import { t, websiteLocale, translateContent } from '../composables/useWebsiteTranslation'
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { projectService } from '../services'
 import { formatDate, toAbsoluteUrl } from '../utils/commonHelpers'
 import { getImageSrcset, handleResponsiveImageError } from '../utils/responsiveImages'
 import { logError } from '../utils/errorHandler'
-
-const router = useRouter()
 
 // 프로젝트 목록
 const projects = ref([])
@@ -93,13 +90,6 @@ const loadProjects = async () => {
   } catch (error) {
     logError(error, '프로젝트 데이터 로드')
     projects.value = []
-  }
-}
-
-// 프로젝트 상세로 이동
-const goToProjectDetail = (urlSlug) => {
-  if (urlSlug) {
-    router.push(`/projects/${urlSlug}`)
   }
 }
 
@@ -129,7 +119,7 @@ onMounted(() => {
   color: var(--color-text); /* #222 -> var(--color-text) */
   padding-top: 3rem;
   display:grid;
-  grid-template-columns: 1fr 2.2fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2.2fr);
   align-items: start;
   gap: 4rem;
   margin-left: auto;
@@ -148,13 +138,7 @@ onMounted(() => {
   padding-top: 2rem;
 }
 .projects-title h1{
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
   color: #5B8793; /* This seems specific, keeping it or should I add a var? */
-  text-transform: uppercase;
-  line-height:1;
-  margin:0;
 }
 
 /* 우측 콘텐츠 */
@@ -181,13 +165,15 @@ onMounted(() => {
 }
 
 .project-item {
-  cursor: pointer;
+  display: block;
+  text-decoration: none;
   transition: transform 0.2s ease;
 }
 
-.project-item:hover {
+a.project-item:hover {
   transform: translateY(-0.125rem);
 }
+a.project-item:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px; }
 
 /* 이미지 컨테이너 */
 .project-figure{
@@ -199,9 +185,6 @@ onMounted(() => {
   border: 0;
 }
 
-.project-figure.clickable {
-  cursor: pointer;
-}
 .project-figure img{
   width:100%;
   height:100%;
@@ -315,10 +298,6 @@ onMounted(() => {
   .projects-title {
     padding-top: 0;
     margin-bottom: 4rem;
-  }
-
-  .projects-title h1 {
-    font-size: 2.5rem; /* 모바일에서 타이틀 크기 조정 */
   }
 
   .projects-content {
