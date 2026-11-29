@@ -24,3 +24,17 @@ npm run dev
 로컬 기본 계정:
 - 편집자: `editor` / `editor-dev-password`
 - 개발자: `dev` / `dev-password`
+
+## 홈서버 Docker 배포
+
+```bash
+cd studio
+cp .env.example .env
+# .env에 ANTHROPIC_API_KEY, STUDIO_SESSION_SECRET, STUDIO_USERS_JSON 등을 채운 뒤 실행
+
+# 1) 초기 Cloudflare Tunnel 포함 실행
+docker compose --profile tunnel up -d --build
+
+# 2) 추후 자체 역프록시(Nginx/Caddy + DDNS)로 전환 시 (127.0.0.1:4180만 노출)
+docker compose up -d --build
+```

@@ -6,12 +6,14 @@ import { StudioStore, MAX_LOOP_TURNS } from './store.js';
 import { classifyIntent, evaluateDestructiveGuardrail } from './guardrail.js';
 import { StudioClaudeClient, buildStandalonePrototypeHtml } from './claude.js';
 import { TelegramNotifier } from './telegram.js';
+import { StudioWorker } from './worker.js';
 
 export function createStudioApp({
   store = new StudioStore(),
   auth = new StudioAuth(),
   claude = new StudioClaudeClient(),
-  telegram = new TelegramNotifier()
+  telegram = new TelegramNotifier(),
+  worker = new StudioWorker({ repoRoot: process.env.STUDIO_REPO_DIR || undefined })
 } = {}) {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
@@ -260,11 +262,24 @@ export function createStudioApp({
       return res.json({ job: sanitizeJobForRole(store.getJob(job.id), req.studioUser.role), lock: store.getLockStatus() });
     }
 
+    const publishResult = await worker.publishApprovedJob({
+      jobId: job.id,
+      summary: job.messages?.[0]?.text?.slice(0, 60) || '자동 수정 반영',
+      changedFiles: job.changedFiles || []
+    });
+
     store.updateJob(job.id, (j) => {
       j.status = 'DEPLOYED';
       j.deployedAt = new Date().toISOString();
+      j.publishResult = publishResult;
     });
-    store.appendAudit({ event: 'AUTO_DEPLOYED', jobId: job.id, actor: req.studioUser.username, pathType: job.pathType });
+    store.appendAudit({
+      event: 'AUTO_DEPLOYED',
+      jobId: job.id,
+      actor: req.studioUser.username,
+      pathType: job.pathType,
+      publishResult
+    });
 
     await telegram.send('EDITOR_DM', {
       jobId: job.id,
@@ -286,12 +301,18 @@ export function createStudioApp({
   app.post('/api/studio/jobs/:id/dev-approve', requireDeveloper, async (req, res) => {
     const job = store.getJob(req.params.id);
     if (!job) return res.status(404).json({ error: 'NOT_FOUND' });
+    const publishResult = await worker.publishApprovedJob({
+      jobId: job.id,
+      summary: job.messages?.[0]?.text?.slice(0, 60) || '개발자 승인 반영',
+      changedFiles: job.changedFiles || []
+    });
     store.updateJob(job.id, (j) => {
       j.status = 'DEPLOYED';
       j.devApprovedBy = req.studioUser.username;
       j.deployedAt = new Date().toISOString();
+      j.publishResult = publishResult;
     });
-    store.appendAudit({ event: 'DEV_APPROVED_DEPLOY', jobId: job.id, actor: req.studioUser.username });
+    store.appendAudit({ event: 'DEV_APPROVED_DEPLOY', jobId: job.id, actor: req.studioUser.username, publishResult });
     await telegram.send('EDITOR_DM', {
       jobId: job.id,
       title: '개발자 승인 후 운영 반영 완료',
