@@ -12,7 +12,7 @@
 
         <select v-if="!isPrototypeView" :value="page" @change="onPageChange($event.target.value)" class="page-select">
           <option value="/">Home (/)</option>
-          <option value="/concert">Concert (/concert)</option>
+          <option value="/concerts">Concerts (/concerts)</option>
           <option value="/news">News (/news)</option>
           <option value="/about">About (/about)</option>
           <option value="/projects">Projects (/projects)</option>
@@ -37,39 +37,41 @@
       </div>
 
       <div class="segmented">
-        <button :class="{ active: viewport === 'pc' }" @click="viewport = 'pc'">PC 1366</button>
+        <button :class="{ active: viewport === 'pc' }" @click="viewport = 'pc'">
+          PC 1366 <span v-if="viewport === 'pc'" class="scale-tag">{{ Math.round(frameScale * 100) }}%</span>
+        </button>
         <button :class="{ active: viewport === 'mobile' }" @click="viewport = 'mobile'">모바일 390</button>
       </div>
     </div>
 
     <!-- Luminous White Stage inside Obsidian Backdrop -->
-    <div class="stage">
+    <div ref="stageEl" class="stage">
       <!-- 1. Sandboxed Prototype iframe (Path 2) -->
-      <iframe
-        v-if="isPrototypeView"
-        class="paper-frame"
-        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '1120px' }"
-        sandbox="allow-scripts"
-        :srcdoc="activeJob.prototypeHtml"
-        title="Twiiiins Interactive Prototype"
-      ></iframe>
+      <div v-if="isPrototypeView" class="scaled-box" :style="scaledBoxStyle">
+        <iframe
+          class="paper-frame"
+          :style="scaledIframeStyle"
+          sandbox="allow-scripts"
+          :srcdoc="activeJob.prototypeHtml"
+          title="Twiiiins Interactive Prototype"
+        ></iframe>
+      </div>
 
-      <!-- 2. Live Twiiiins Frontend iframe with postMessage Overlay Bridge -->
-      <div
-        v-else-if="sourceMode === 'live'"
-        class="live-wrap"
-        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '1120px' }"
-      >
+      <!-- 2. Live Twiiiins Frontend iframe (true 1366px PC / 390px Mobile viewport scaled to fit) -->
+      <div v-else-if="sourceMode === 'live'" class="live-wrap">
         <div v-if="!bridgeConnected" class="bridge-tip">
           실시간 연결: <code>frontend/</code>에서 <code>VITE_STUDIO_BRIDGE=true VITE_DUMMY_DATA=true npm run dev</code> 실행 시 자동 연결됩니다.
         </div>
-        <iframe
-          ref="liveFrame"
-          class="paper-frame"
-          :src="liveBaseUrl + page"
-          title="Twiiiins Live Editor Preview"
-          @load="syncToLiveFrame"
-        ></iframe>
+        <div class="scaled-box" :style="scaledBoxStyle">
+          <iframe
+            ref="liveFrame"
+            class="paper-frame"
+            :style="scaledIframeStyle"
+            :src="liveBaseUrl + page"
+            title="Twiiiins Live Editor Preview"
+            @load="syncToLiveFrame"
+          ></iframe>
+        </div>
       </div>
 
       <!-- 3. Built-in Offline Fallback Canvas -->
@@ -161,7 +163,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const props = defineProps({
-  page: { type: String, default: '/concert' },
+  page: { type: String, default: '/concerts' },
   tags: { type: Array, default: () => [] },
   activeJob: { type: Object, default: null }
 });
@@ -169,9 +171,32 @@ const props = defineProps({
 const emit = defineEmits(['update:page', 'toggle-tag']);
 const mode = ref('select');
 const viewport = ref('pc');
-const sourceMode = ref('mock'); // 'live' | 'mock'
+const sourceMode = ref('live'); // default to live Twiiiins site
 const bridgeConnected = ref(false);
 const liveFrame = ref(null);
+const stageEl = ref(null);
+const stageWidth = ref(960);
+
+const frameDims = computed(() =>
+  viewport.value === 'mobile' ? { w: 390, h: 780 } : { w: 1366, h: 860 }
+);
+
+const frameScale = computed(() => {
+  const avail = Math.max(320, stageWidth.value - 48);
+  return Math.min(1, avail / frameDims.value.w);
+});
+
+const scaledBoxStyle = computed(() => ({
+  width: `${Math.round(frameDims.value.w * frameScale.value)}px`,
+  height: `${Math.round(frameDims.value.h * frameScale.value)}px`
+}));
+
+const scaledIframeStyle = computed(() => ({
+  width: `${frameDims.value.w}px`,
+  height: `${frameDims.value.h}px`,
+  transform: `scale(${frameScale.value})`,
+  transformOrigin: 'top left'
+}));
 
 const liveBaseUrl = (import.meta.env.VITE_TWIIIINS_PREVIEW_URL || 'http://localhost:5173').replace(/\/$/, '');
 
@@ -248,8 +273,23 @@ watch(sourceMode, (val) => {
   if (val !== 'live') bridgeConnected.value = false;
 });
 
-onMounted(() => window.addEventListener('message', onBridgeMessage));
-onBeforeUnmount(() => window.removeEventListener('message', onBridgeMessage));
+let resizeObs = null;
+
+onMounted(() => {
+  window.addEventListener('message', onBridgeMessage);
+  if (stageEl.value && typeof ResizeObserver !== 'undefined') {
+    stageWidth.value = stageEl.value.clientWidth || 960;
+    resizeObs = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w) stageWidth.value = w;
+    });
+    resizeObs.observe(stageEl.value);
+  }
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onBridgeMessage);
+  resizeObs?.disconnect();
+});
 </script>
 
 <style scoped>
@@ -344,8 +384,21 @@ onBeforeUnmount(() => window.removeEventListener('message', onBridgeMessage));
   width: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 10px;
-  transition: max-width 0.2s ease;
+}
+.scale-tag {
+  font-size: 10px;
+  color: var(--obs-bronze);
+  margin-left: 3px;
+}
+.scaled-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--obs-border);
+  background: #FFFFFF;
+  flex-shrink: 0;
 }
 .bridge-tip {
   font-size: 11.5px;
@@ -359,10 +412,8 @@ onBeforeUnmount(() => window.removeEventListener('message', onBridgeMessage));
   color: var(--obs-bronze);
 }
 .paper-frame {
-  width: 100%;
-  height: 620px;
-  border: 1px solid var(--obs-border);
-  border-radius: var(--radius-md);
+  display: block;
+  border: none;
   background: #FFFFFF;
 }
 .paper {

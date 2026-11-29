@@ -131,7 +131,7 @@ export class StudioStore {
     return { locked: true, lock, job: this.state.jobs[lock.jobId] || null };
   }
 
-  createJob({ actor, prompt, pathType, tags = [], targetPage = '/concert' }) {
+  createJob({ actor, prompt, pathType, tags = [], targetPage = '/concerts' }) {
     this.expireStaleLock();
     const needsCodeLock = pathType !== 'PATH_0_CONTENT';
     if (needsCodeLock && this.state.activeCodeLock) {

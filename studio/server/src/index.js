@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { StudioAuth, requireAuth, requireDeveloper } from './auth.js';
 import { StudioStore, MAX_LOOP_TURNS } from './store.js';
 import { classifyIntent, evaluateDestructiveGuardrail } from './guardrail.js';
@@ -67,7 +68,7 @@ export function createStudioApp({
   });
 
   app.post('/api/studio/jobs', requireAuth, async (req, res) => {
-    const { prompt = '', tags = [], targetPage = '/concert' } = req.body || {};
+    const { prompt = '', tags = [], targetPage = '/concerts' } = req.body || {};
     if (!String(prompt).trim()) {
       return res.status(400).json({ error: 'PROMPT_REQUIRED', message: '수정하고 싶은 내용을 입력해 주세요.' });
     }
@@ -355,7 +356,7 @@ function sanitizeJobForRole(job, role) {
   return editorView;
 }
 
-if (import.meta.url === `file://${process.argv[1].replaceAll('\\', '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.STUDIO_PORT || 4170);
   const app = createStudioApp();
   app.listen(port, () => {

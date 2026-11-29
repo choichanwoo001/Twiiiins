@@ -52,7 +52,7 @@ import PreviewCanvas from './components/PreviewCanvas.vue';
 const user = ref(null);
 const lock = ref({ locked: false, lock: null, job: null });
 const activeJob = ref(null);
-const targetPage = ref('/concert');
+const targetPage = ref('/concerts');
 const tags = ref([]);
 const busy = ref(false);
 const notice = ref('');
