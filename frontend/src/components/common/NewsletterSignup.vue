@@ -1,8 +1,8 @@
 <template>
   <section class="newsletter-signup" aria-labelledby="newsletter-heading">
     <h2 id="newsletter-heading">{{ copy.heading }}</h2>
-    <p>{{ copy.intro }}</p>
-    <p v-if="preview">{{ copy.preview }}</p>
+    <p class="signup-description">{{ copy.intro }}</p>
+    <p v-if="preview" class="website-form-message">{{ copy.preview }}</p>
     <form @submit.prevent="submit" :aria-busy="busy || state === 'loading'">
       <div class="signup-fields">
         <label>{{ copy.email }}<input v-model.trim="email" type="email" autocomplete="email" maxlength="254" required :disabled="busy"></label>
@@ -11,16 +11,21 @@
       <label class="consent"><input v-model="consent" type="checkbox" required :disabled="busy"><span>{{ copy.consent }} <router-link to="/privacy#newsletter">{{ copy.privacy }}</router-link>.</span></label>
       <div v-if="siteKey" ref="challengeContainer"></div>
       <div v-if="challengeFailed">
-        <p role="alert">{{ verificationCopy.failed }}</p>
+        <p class="website-form-message website-form-message--error" role="alert">{{ verificationCopy.failed }}</p>
         <button class="website-button" type="button" @click="renderChallenge">{{ copy.retry }}</button>
       </div>
       <button class="website-button" :disabled="busy || !canSubmit">{{ busy ? copy.sending : copy.subscribe }}</button>
     </form>
     <div v-if="state === 'error'">
-      <p role="alert">{{ copy.connectionError }}</p>
+      <p class="website-form-message website-form-message--error" role="alert">{{ copy.connectionError }}</p>
       <button class="website-button" type="button" @click="checkAvailability">{{ copy.retry }}</button>
     </div>
-    <p role="status" aria-live="polite"><span v-if="state === 'loading'">{{ copy.loading }}</span><span v-if="state === 'disabled'">{{ copy.unavailable }} </span>{{ messageKey === 'verificationRejected' ? verificationCopy.rejected : copy[messageKey] }}</p>
+    <p class="website-form-message"
+      :class="{
+        'website-form-message--success': messageKey === 'success' || messageKey === 'previewSuccess',
+        'website-form-message--error': messageKey === 'error' || messageKey === 'verificationRejected'
+      }"
+      role="status" aria-live="polite">{{ statusMessage }}</p>
   </section>
 </template>
 
@@ -72,6 +77,12 @@ const verificationCopy = useWebsiteCopy(
 )
 const copy = useWebsiteCopy({ heading: 'STAY CONNECTED', preview: 'Preview only. No subscription is saved and no email is sent.', previewSuccess: 'Preview complete. No subscription was saved and no email was sent.', loading: 'Checking subscription availability…', connectionError: 'We could not check subscription availability. Please try again.', retry: 'Try again', intro: 'Subscribe to our newsletter for the latest news, upcoming concerts, new releases, and updates from TWIIIINS.', email: 'Email address', language: 'Newsletter language', consent: 'I would like to receive the TWIIIINS newsletter. I can unsubscribe at any time. See our', privacy: 'privacy notice', subscribe: 'Subscribe', sending: 'Sending…', unavailable: 'Newsletter subscriptions are currently unavailable.', success: 'Thank you for subscribing! We’ll send you news from TWIIIINS. No further confirmation is needed.', error: 'We could not process your request. Please try again later.' },
 { heading: 'IN VERBINDUNG BLEIBEN', preview: 'Nur Vorschau. Es wird kein Abonnement gespeichert und keine E-Mail versendet.', previewSuccess: 'Vorschau abgeschlossen. Es wurde kein Abonnement gespeichert und keine E-Mail versendet.', loading: 'Die Verfügbarkeit wird geprüft…', connectionError: 'Die Verfügbarkeit konnte nicht geprüft werden. Bitte versuchen Sie es erneut.', retry: 'Erneut versuchen', intro: 'Abonnieren Sie unseren Newsletter für aktuelle Neuigkeiten, kommende Konzerte, neue Veröffentlichungen und Updates von TWIIIINS.', email: 'E-Mail-Adresse', language: 'Newsletter-Sprache', consent: 'Ich möchte den TWIIIINS-Newsletter erhalten und kann mich jederzeit abmelden. Weitere Informationen in unserer', privacy: 'Datenschutzerklärung', subscribe: 'Abonnieren', sending: 'Wird gesendet…', unavailable: 'Newsletter-Abonnements sind derzeit nicht verfügbar.', success: 'Vielen Dank für Ihr Abonnement! Sie erhalten ab jetzt Neuigkeiten von TWIIIINS. Eine weitere Bestätigung ist nicht erforderlich.', error: 'Die Anfrage konnte nicht bearbeitet werden. Bitte versuchen Sie es später erneut.' })
+const statusMessage = computed(() => {
+  if (state.value === 'loading') return copy.value.loading
+  const message = messageKey.value === 'verificationRejected' ? verificationCopy.value.rejected : copy.value[messageKey.value]
+  if (state.value === 'disabled') return [copy.value.unavailable, message].filter(Boolean).join(' ')
+  return message ?? ''
+})
 watch(websiteLanguage, value => { language.value = value })
 async function renderChallenge() {
   if (rendering) return
@@ -149,8 +160,9 @@ async function submit() {
 <style scoped>
 .newsletter-signup { flex-shrink: 0; padding-bottom: 1.8rem; border-bottom: 1px solid #e8e3dd; }
 h2 { line-height: 1.4; overflow-wrap: anywhere; margin: 0 0 .75rem; font-size: 1.3rem; font-weight: 500; }
-p { color: #666; line-height: 1.6; }
-.signup-fields { display: flex; gap: 1rem; flex-wrap: wrap; }
+.signup-description { color: var(--color-text-tertiary); }
+.website-form-message[role=alert] + .website-button { margin-block-start: .5rem; }
+.signup-fields { display: flex; gap: 1rem; flex-wrap: wrap; padding-block-start: 1.5rem; }
 .signup-fields label { flex: 1; min-width: 10rem; }
 label { font-size: .85rem; display: block; }
 input[type=email], select { display: block; box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .8rem; border: 1px solid #c4b8af; background: #fff; border-radius: 0; font: inherit; color: #222; }

@@ -2,7 +2,7 @@
   <div class="contact">
     <!-- 좌측 고정 타이틀 -->
     <aside class="contact-title">
-      <h1>{{ t('CONTACT') }}</h1>
+      <h1 class="website-page-title">{{ t('CONTACT') }}</h1>
     </aside>
 
     <!-- 우측 콘텐츠 -->
@@ -155,7 +155,7 @@ onMounted(() => {
   color: #222;
   padding-top: 3rem;
   display: grid;
-  grid-template-columns: 1fr 2.2fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2.2fr);
   align-items: start;
   gap: 4rem;
   margin-left: auto;
@@ -193,13 +193,7 @@ onMounted(() => {
   max-width: 40rem;
 }
 .contact-title h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
   color: #815D47;
-  text-transform: uppercase;
-  line-height: 1;
-  margin: 0;
 }
 
 /* 우측 콘텐츠 */
@@ -385,10 +379,6 @@ onMounted(() => {
   .contact-title {
     padding-top: 0;
     margin-bottom: 4rem;
-  }
-
-  .contact-title h1 {
-    font-size: 2.5rem; /* 모바일 타이틀 크기 조정 */
   }
 
   /* 우측 콘텐츠 */

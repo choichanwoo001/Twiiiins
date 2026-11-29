@@ -2,7 +2,7 @@
   <div class="concert">
     <!-- 좌측 고정 타이틀 -->
     <aside class="concert-title">
-      <h1>{{ t('CONCERT') }}</h1>
+      <h1 class="website-page-title">{{ t('CONCERT') }}</h1>
     </aside>
 
     <!-- 통합된 이벤트 섹션 -->
@@ -72,7 +72,7 @@ onMounted(async () => {
   box-sizing: border-box;
   overflow: hidden;
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2fr);
   align-items: start;
   gap: 4rem;
   margin-left: auto;
@@ -90,13 +90,7 @@ onMounted(async () => {
 }
 
 .concert-title h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
-  color: #CEC0A3; /* This seems specific (Gold/Beige). Keeping it unless I add --color-accent-gold */
-  text-transform: uppercase;
-  line-height: 1;
-  margin: 0;
+  color: #9D8963;
 }
 
 /* 통합된 이벤트 컨테이너 */
@@ -135,7 +129,6 @@ onMounted(async () => {
   }
 
   .concert-title h1 {
-    font-size: 2.5rem; /* 모바일 타이틀 사이즈 조정 */
     text-align: left;
   }
 

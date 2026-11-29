@@ -4,41 +4,49 @@
       <h2 class="section-title">{{ title }}</h2>
       <div class="events-list">
         <div class="event-item" v-for="event in events" :key="event.id">
-          <div class="event-preview" @click="$emit('toggle', event.id)">
-            <div class="event-date">
+          <component
+            :is="hasEventDetails(event) ? 'button' : 'div'"
+            class="event-preview"
+            :type="hasEventDetails(event) ? 'button' : undefined"
+            :aria-expanded="hasEventDetails(event) ? event.expanded : undefined"
+            :aria-controls="hasEventDetails(event) ? `concert-details-${event.id}` : undefined"
+            @click="hasEventDetails(event) && $emit('toggle', event.id)"
+          >
+            <span class="event-date">
               <span class="date-main">{{ event.dateMain }}</span>
               <span class="date-year">{{ event.dateYear }}</span>
-            </div>
-            <div class="event-info">
-              <div class="event-location">{{ event.location }}</div>
-              <div class="event-name">{{ event.name }}</div>
-            </div>
-            <div class="event-expand" :class="{ 'expanded': event.expanded }">
+            </span>
+            <span class="event-info">
+              <span class="event-location">{{ event.location }}</span>
+              <span class="event-name">{{ event.name }}</span>
+            </span>
+            <span v-if="hasEventDetails(event)" class="event-expand" :class="{ 'expanded': event.expanded }" aria-hidden="true">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
-            </div>
-          </div>
+            </span>
+          </component>
           
           <!-- 상세 정보 -->
-          <div class="event-details" v-if="event.expanded">
-            <div class="detail-row">
+          <div v-if="hasEventDetails(event)" v-show="event.expanded" :id="`concert-details-${event.id}`" class="event-details">
+            <div class="detail-row" v-if="event.startTime?.trim()">
               <span class="detail-label">{{ t(isPast ? 'Concert started at:' : 'Concert starts at:') }}</span>
               <span class="detail-value">{{ event.startTime }}</span>
             </div>
-            <div class="detail-row" v-if="!isPast">
+            <div class="detail-row" v-if="!isPast && event.ticketInfo?.trim()">
               <span class="detail-label">{{ t('Ticket Info:') }}</span>
-              <a :href="event.ticketInfo" target="_blank" class="detail-link">{{ event.ticketInfo }}</a>
+              <a v-if="/^(https?:\/\/|mailto:)/i.test(event.ticketInfo.trim())" :href="event.ticketInfo.trim()" target="_blank" rel="noopener noreferrer" class="detail-link">{{ event.ticketInfo }}</a>
+              <span v-else class="detail-value">{{ event.ticketInfo }}</span>
             </div>
-            <div class="detail-row">
+            <div class="detail-row" v-if="event.fullLocation?.trim()">
               <span class="detail-label">{{ t('Location:') }}</span>
               <span class="detail-value">{{ event.fullLocation }}</span>
             </div>
-            <div class="detail-row">
+            <div class="detail-row" v-if="event.googleMap?.trim()">
               <span class="detail-label">{{ t('Google Map:') }}</span>
-              <a :href="event.googleMap" target="_blank" class="detail-link">{{ t('View on Google Maps') }}</a>
+              <a :href="event.googleMap" target="_blank" rel="noopener noreferrer" class="detail-link">{{ t('View on Google Maps') }}</a>
             </div>
-            <div class="detail-row" v-if="event.collaborationInfo">
+            <div class="detail-row" v-if="event.collaborationInfo?.trim()">
               <span class="detail-label">{{ t('Concert information (only for collaboration):') }}</span>
               <span class="detail-value">{{ event.collaborationInfo }}</span>
             </div>
@@ -51,7 +59,7 @@
 
 <script setup>
 import { t } from '../composables/useWebsiteTranslation'
-defineProps({
+const props = defineProps({
   title: {
     type: String,
     required: true
@@ -68,12 +76,18 @@ defineProps({
 })
 
 defineEmits(['toggle'])
+
+function hasEventDetails(event) {
+  return Boolean(event.startTime?.trim() || event.fullLocation?.trim() || event.googleMap?.trim()
+    || event.collaborationInfo?.trim() || (!props.isPast && event.ticketInfo?.trim()))
+}
 </script>
 
 <style scoped>
 /* 이벤트 섹션 */
 .events-section {
   margin-bottom: 3rem;
+  container-type: inline-size;
 }
 
 /* 섹션 레이아웃 (좌우 배치) */
@@ -110,14 +124,20 @@ defineEmits(['toggle'])
 
 .event-preview {
   display: flex;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
   align-items: center;
   justify-content: space-between;
   padding: 1.5rem 0;
-  cursor: pointer;
   transition: background-color 0.3s ease;
 }
 
-.event-preview:hover {
+button.event-preview { cursor: pointer; }
+button.event-preview:focus-visible { outline: 2px solid var(--color-text); outline-offset: -2px; }
+button.event-preview:hover {
   background-color: rgba(0, 0, 0, 0.02);
 }
 
@@ -141,11 +161,14 @@ defineEmits(['toggle'])
 
 .event-info {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   text-align: left;
   margin-left: 2rem;
 }
 
 .event-location {
+  display: block;
   font-size: 1rem;
   font-weight: 500;
   color: var(--color-text); /* #1E1D1D */
@@ -153,6 +176,7 @@ defineEmits(['toggle'])
 }
 
 .event-name {
+  display: block;
   font-size: 0.9rem;
   color: var(--color-text-tertiary); /* #666 */
 }
@@ -203,6 +227,7 @@ defineEmits(['toggle'])
   color: var(--color-text); /* #1E1D1D */
   flex: 1;
 }
+.detail-value, .detail-link { min-width: 0; overflow-wrap: anywhere; }
 
 .detail-link {
   font-size: 0.9rem;
@@ -214,6 +239,17 @@ defineEmits(['toggle'])
 .detail-link:hover {
   color: var(--color-accent-red-hover); /* #A00000 */
   text-decoration: underline;
+}
+
+@container (max-width: 48rem) {
+  .section-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .section-title {
+    padding-top: 0;
+  }
 }
 
 /* 모바일 반응형 스타일 */

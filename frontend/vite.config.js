@@ -19,7 +19,10 @@ export default defineConfig(({ command, mode }) => ({
       configurePreviewServer: serveNewsletterFonts
     },
     ...(command === 'serve' && loadEnv(mode, process.cwd(), '').VITE_DUMMY_DATA === 'true'
-      ? [localDataPlugin({ originalPhotoPreview: loadEnv(mode, process.cwd(), '').VITE_ORIGINAL_PHOTO_PREVIEW === 'true' })] : [])
+      ? [localDataPlugin({
+        originalPhotoPreview: loadEnv(mode, process.cwd(), '').VITE_ORIGINAL_PHOTO_PREVIEW === 'true',
+        directory: loadEnv(mode, process.cwd(), '').TWIIIINS_PREVIEW_SNAPSHOT,
+      })] : [])
   ],
   resolve: {
     alias: {
