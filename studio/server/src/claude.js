@@ -18,6 +18,35 @@ export function loadBackgroundDocs(repoRoot = path.resolve(process.cwd(), '..', 
   };
 }
 
+export function extractJsonObject(rawText = '') {
+  const text = String(rawText).trim();
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : text;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+export function resolveTaggedFiles(repoRoot, tags = []) {
+  const files = new Map();
+  const rootResolved = path.resolve(repoRoot);
+  for (const tag of tags) {
+    const raw = String(tag.source || '').split(':')[0].replaceAll('\\', '/').trim();
+    if (!raw) continue;
+    const rel = raw.startsWith('frontend/') ? raw : `frontend/${raw}`;
+    const abs = path.resolve(rootResolved, rel);
+    if (!abs.startsWith(rootResolved + path.sep)) continue;
+    if (!fs.existsSync(abs) || files.has(rel)) continue;
+    files.set(rel, fs.readFileSync(abs, 'utf8').slice(0, 16000));
+  }
+  return files;
+}
+
 export class StudioClaudeClient {
   constructor({
     apiKey = process.env.ANTHROPIC_API_KEY || '',
@@ -27,6 +56,75 @@ export class StudioClaudeClient {
     this.apiKey = apiKey;
     this.model = model;
     this.repoRoot = repoRoot;
+  }
+
+  async generateCodePatches({ job, userMessage, buildError = null }) {
+    if (!this.apiKey) {
+      return {
+        mockMode: true,
+        patches: [],
+        replyText: null,
+        aiRiskFlag: false,
+        aiRiskReason: '',
+        technicalSpec: 'Local mock mode (ANTHROPIC_API_KEY not configured)'
+      };
+    }
+
+    const fileMap = resolveTaggedFiles(this.repoRoot, job.tags || []);
+    const fileContext = [...fileMap.entries()]
+      .map(([rel, content]) => `=== FILE: ${rel} ===\n${content}`)
+      .join('\n\n');
+
+    const instructions = [
+      'Return ONLY a valid JSON object matching this schema:',
+      '{"replyText":"비개발자 편집자에게 보여줄 쉬운 한국어 1~2문장 요약","patches":[{"path":"frontend/src/...","mode":"replace","find":"exact snippet","replace":"new snippet"}],"aiRiskFlag":false,"aiRiskReason":"","technicalSpec":"개발자용 1줄 기술 요약"}',
+      'Rules:',
+      '- For PATH_1_UI, only modify public files under frontend/src/** (never Admin.vue, Login.vue, or admin/**).',
+      '- Respect docs/website-design.md tokens and reuse frontend/src/components/common/ components.',
+      '- When updating UI strings, update both English and German i18n keys together.',
+      '- Set aiRiskFlag=true if the change removes major public content or poses high production risk.',
+      buildError ? `Previous build failed with error — fix it:\n${buildError}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': this.apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify({
+        model: this.model,
+        max_tokens: 4000,
+        system: this.buildSystemPrompt(instructions),
+        messages: [
+          {
+            role: 'user',
+            content: `Path: ${job.pathType}\nTargetPage: ${job.targetPage}\nRequest: ${userMessage}\n\n${fileContext}`
+          }
+        ]
+      })
+    });
+
+    if (!res.ok) {
+      throw new Error(`Claude API error: HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const raw = data.content?.[0]?.text || '';
+    const parsed = extractJsonObject(raw);
+    if (!parsed || !Array.isArray(parsed.patches)) {
+      throw new Error('Claude API did not return a valid JSON patch payload.');
+    }
+    return {
+      mockMode: false,
+      patches: parsed.patches,
+      replyText: parsed.replyText || '요청하신 디자인 변경을 반영하고 빌드 검사를 마쳤어요!',
+      aiRiskFlag: Boolean(parsed.aiRiskFlag),
+      aiRiskReason: parsed.aiRiskReason || '',
+      technicalSpec: parsed.technicalSpec || `Applied ${parsed.patches.length} patch(es)`
+    };
   }
 
   buildSystemPrompt(extra = '') {

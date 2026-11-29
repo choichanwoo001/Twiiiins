@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { validatePath1Allowlist, applyFilePatches, StudioWorker } from '../src/worker.js';
+import { extractJsonObject, resolveTaggedFiles } from '../src/claude.js';
 
 test('validatePath1Allowlist allows public frontend/src files and blocks admin/backend/traversal', () => {
   assert.equal(validatePath1Allowlist(['frontend/src/views/Concert.vue', 'frontend/src/style.css']).ok, true);
@@ -82,4 +83,26 @@ test('StudioWorker.publishApprovedJob stays dry-run unless STUDIO_GIT_PUSH_ENABL
   });
   assert.equal(res.dryRun, true);
   assert.equal(res.pushed, false);
+});
+
+test('extractJsonObject parses fenced and raw JSON patch payloads cleanly', () => {
+  const fenced = 'Here is the patch:\n```json\n{"replyText":"완료","patches":[{"path":"frontend/src/style.css"}]}\n```';
+  const parsed = extractJsonObject(fenced);
+  assert.equal(parsed.replyText, '완료');
+  assert.equal(parsed.patches.length, 1);
+
+  assert.equal(extractJsonObject('not json at all'), null);
+});
+
+test('resolveTaggedFiles loads safe tagged source files and ignores traversal', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'twiiiins-tag-files-'));
+  fs.mkdirSync(path.join(dir, 'frontend', 'src', 'views'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'frontend', 'src', 'views', 'Concert.vue'), '<template><div>ok</div></template>');
+
+  const files = resolveTaggedFiles(dir, [
+    { source: 'src/views/Concert.vue:2' },
+    { source: '../../etc/passwd:1' }
+  ]);
+  assert.equal(files.size, 1);
+  assert.equal(files.has('frontend/src/views/Concert.vue'), true);
 });

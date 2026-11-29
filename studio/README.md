@@ -25,6 +25,19 @@ npm run dev
 - 편집자: `editor` / `editor-dev-password`
 - 개발자: `dev` / `dev-password`
 
+## Windows 홈서버 원클릭 실행 (Docker 없이 경량 실행 + Cloudflare Tunnel)
+
+```powershell
+# 1) 최초 1회: cloudflared 설치 및 .env 준비
+winget install --id Cloudflare.cloudflared
+Copy-Item studio\.env.example studio\.env
+# studio\.env에 ANTHROPIC_API_KEY, STUDIO_SESSION_SECRET, STUDIO_USERS_JSON 입력
+# (도메인 연결 시 CLOUDFLARE_TUNNEL_TOKEN 입력 / 비워두면 무료 *.trycloudflare.com 임시 터널 실행)
+
+# 2) 원클릭 실행
+powershell -ExecutionPolicy Bypass -File .\studio\start-homeserver.ps1
+```
+
 ## 홈서버 Docker 배포
 
 ```bash

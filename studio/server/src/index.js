@@ -6,7 +6,7 @@ import { StudioStore, MAX_LOOP_TURNS } from './store.js';
 import { classifyIntent, evaluateDestructiveGuardrail } from './guardrail.js';
 import { StudioClaudeClient, buildStandalonePrototypeHtml } from './claude.js';
 import { TelegramNotifier } from './telegram.js';
-import { StudioWorker } from './worker.js';
+import { StudioWorker, applyFilePatches } from './worker.js';
 
 export function createStudioApp({
   store = new StudioStore(),
@@ -69,6 +69,51 @@ export function createStudioApp({
     return res.json({ job: sanitizeJobForRole(job, req.studioUser.role) });
   });
 
+  async function executeLiveCodePatches(job, userMessage) {
+    const gen = await claude.generateCodePatches({ job, userMessage });
+    if (gen.mockMode || !gen.patches.length) return null;
+
+    store.updateJob(job.id, (j) => {
+      j.status = 'IMPLEMENTING_AND_TESTING';
+    });
+
+    const changedFiles = applyFilePatches(worker.repoRoot, gen.patches);
+    const gate = await worker.runQualityGate({
+      pathType: job.pathType,
+      changedFiles,
+      aiRiskFlag: gen.aiRiskFlag,
+      aiRiskReason: gen.aiRiskReason,
+      selfFix: async ({ error }) => {
+        const retryGen = await claude.generateCodePatches({ job, userMessage, buildError: error });
+        if (retryGen.patches?.length) {
+          applyFilePatches(worker.repoRoot, retryGen.patches);
+        }
+      }
+    });
+
+    if (!gate.ok) {
+      store.updateJob(job.id, (j) => {
+        j.status = 'ESCALATED';
+        j.escalationReason = gate.error;
+      });
+      store.appendAudit({ event: 'QUALITY_GATE_FAILED', jobId: job.id, error: gate.error });
+      await telegram.send('DEV_URGENT', {
+        jobId: job.id,
+        title: '자동 빌드·품질 검사 3회 초과 실패',
+        body: gate.error
+      });
+      return { escalated: true, error: gate.error };
+    }
+
+    return {
+      escalated: false,
+      replyText: gen.replyText,
+      changedFiles: gate.changedFiles,
+      guardrail: gate.guardrail,
+      technicalSpec: gen.technicalSpec
+    };
+  }
+
   app.post('/api/studio/jobs', requireAuth, async (req, res) => {
     const { prompt = '', tags = [], targetPage = '/concerts' } = req.body || {};
     if (!String(prompt).trim()) {
@@ -84,6 +129,27 @@ export function createStudioApp({
         tags,
         targetPage
       });
+
+      // Live Claude API code patching for Path 1 when ANTHROPIC_API_KEY is configured
+      if (primaryPath === 'PATH_1_UI') {
+        const liveResult = await executeLiveCodePatches(job, prompt);
+        if (liveResult) {
+          if (!liveResult.escalated) {
+            store.updateJob(job.id, (j) => {
+              j.routing = routing;
+              j.status = 'PREVIEW_READY';
+              j.changedFiles = liveResult.changedFiles;
+              j.guardrail = liveResult.guardrail;
+              j.technicalSpec = liveResult.technicalSpec;
+              j.messages.push({ id: crypto.randomUUID(), sender: 'ai', text: liveResult.replyText, at: new Date().toISOString() });
+            });
+          }
+          return res.status(201).json({
+            job: sanitizeJobForRole(store.getJob(job.id), req.studioUser.role),
+            lock: store.getLockStatus()
+          });
+        }
+      }
 
       const ai = await claude.generateStepResponse({ job, userMessage: prompt });
       const guardrail = evaluateDestructiveGuardrail({
