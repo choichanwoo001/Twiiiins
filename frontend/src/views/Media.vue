@@ -351,6 +351,8 @@ const loadEquipment = async () => {
 .video-embed:has(.media-consent-placeholder) { aspect-ratio: auto; }
 
 .media {
+  --website-page-title-size: clamp(2.5rem, 5vw, 4.5rem);
+  --website-page-title-inset: calc(var(--website-page-title-size) * 0.11);
   display: flex;
   background-color: var(--color-background);
   padding-top: 3rem;
@@ -382,7 +384,7 @@ const loadEquipment = async () => {
 .nav-item:focus-visible, .mobile-nav-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
 
 .nav-item :is(h1, h2) {
-  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  font-size: var(--website-page-title-size);
 }
 
 .nav-item h2 {
@@ -432,7 +434,7 @@ const loadEquipment = async () => {
 /* 메인 콘텐츠 영역 */
 .media-content {
   flex: 1;
-  padding: 2rem 2rem 2rem 1rem;
+  padding: calc(2rem + var(--website-page-title-inset)) 2rem 2rem 1rem;
   background-color: white;
   min-width: 0;
   min-height: 0; /* flex 컨테이너 내부 스크롤 허용 */

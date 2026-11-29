@@ -131,7 +131,7 @@ function formatNewsDate(date) {
   justify-self: end;
 }
 
-.newsletter-signup { margin: 0 0 clamp(1.5rem, 4vw, 2.75rem); }
+.newsletter-signup { margin: 0 0 clamp(1.5rem, 4vw, 2.75rem); padding-top: var(--website-page-copy-inset); }
 .news-status { margin: 1rem 0; color: var(--color-text-secondary); }
 .news-list { display: grid; gap: 0.875rem; }
 
@@ -203,6 +203,7 @@ function formatNewsDate(date) {
 
   .news-page-title { position: static; }
   .news-page-body { justify-self: stretch; }
+  .newsletter-signup { padding-top: 0; }
   .news-thumbnail { width: clamp(4.75rem, 27vw, 7.5rem); }
   .news-title { font-size: 1.125rem; line-height: 1.4; }
   .news-expand { width: 1rem; height: 1rem; }

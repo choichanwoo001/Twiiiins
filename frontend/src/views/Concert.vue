@@ -96,7 +96,7 @@ onMounted(async () => {
 /* 통합된 이벤트 컨테이너 */
 .events-container {
   width: 100%;
-  padding-top: 2rem;
+  padding-top: calc(2rem + var(--website-page-copy-inset));
   height: 100%;
   min-height: 0;
   overflow-y: auto;
@@ -111,6 +111,9 @@ onMounted(async () => {
   display: none;
 }
 
+.events-container > :first-child {
+  --concert-section-heading-padding: 0;
+}
 
 
 /* 모바일 반응형 스타일 */

@@ -203,7 +203,7 @@ onMounted(() => {
   margin-right: 0;
   min-width: 0;
   justify-self: end;
-  padding-top: 2rem;
+  padding-top: calc(2rem + var(--website-page-copy-inset));
   padding-bottom: 4rem;
   display: flex;
   flex-direction: column;
