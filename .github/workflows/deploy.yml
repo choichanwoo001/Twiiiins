@@ -8,6 +8,7 @@ on:
     paths-ignore:
       - 'README.md'
       - 'assets/**'
+      - 'docs/**'
 
 permissions:
   contents: read
@@ -20,31 +21,21 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    with:
+      upload-backend-jar: true
 
   build-backend:
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Download verified backend JAR
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build backend JAR
-        working-directory: ./backend
-        run: |
-          chmod +x gradlew
-          ./gradlew bootJar --build-cache --no-daemon
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+          name: verified-backend-jar
+          path: backend/build/libs
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -168,7 +159,18 @@ jobs:
           echo "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
-          trap 'rm -f ~/.ssh/deploy_key .env frontend-dist.tar.gz' EXIT
+          deploy_host="$EC2_USER@$EC2_HOST"
+          ssh_options=(
+            -i "$HOME/.ssh/deploy_key"
+            -o ControlMaster=auto
+            -o ControlPersist=120
+            -o "ControlPath=$HOME/.ssh/twiiiins-deploy-%C"
+          )
+          cleanup() {
+            ssh "${ssh_options[@]}" -O exit "$deploy_host" >/dev/null 2>&1 || true
+            rm -f ~/.ssh/deploy_key .env frontend-dist.tar.gz
+          }
+          trap cleanup EXIT
 
           test -s frontend/dist/index.html
           tar -C frontend/dist -czf frontend-dist.tar.gz .
@@ -201,7 +203,7 @@ jobs:
           PYENV
 
           echo "=== Prepare remote deployment directory ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'ENDSSH'
+          ssh "${ssh_options[@]}" "$deploy_host" << 'ENDSSH'
             set -e
             TARGET_DIR="$HOME/twiiiins/Twiiiins"
 
@@ -217,20 +219,18 @@ jobs:
           ENDSSH
 
           echo "=== Log in to GHCR on remote host ==="
-          echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh "${ssh_options[@]}" "$deploy_host" \
             "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
 
           echo "=== Transfer deployment files ==="
-          scp -i ~/.ssh/deploy_key .env "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/"
-          scp -i ~/.ssh/deploy_key docker-compose.yml "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/"
-          scp -i ~/.ssh/deploy_key frontend-dist.tar.gz "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/frontend-dist.tar.gz"
-          scp -i ~/.ssh/deploy_key aws/nginx/nginx.conf "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/aws/nginx/nginx.conf"
-          scp -i ~/.ssh/deploy_key aws/init-letsencrypt.sh "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/aws/init-letsencrypt.sh"
-          scp -r -i ~/.ssh/deploy_key scripts "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/" || true
-          scp -i ~/.ssh/deploy_key scripts/migrate-newsletter.sql "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/scripts/"
+          scp "${ssh_options[@]}" .env docker-compose.yml frontend-dist.tar.gz "$deploy_host:~/twiiiins/Twiiiins/"
+          scp "${ssh_options[@]}" aws/nginx/nginx.conf "$deploy_host:~/twiiiins/Twiiiins/aws/nginx/nginx.conf"
+          scp "${ssh_options[@]}" aws/init-letsencrypt.sh "$deploy_host:~/twiiiins/Twiiiins/aws/init-letsencrypt.sh"
+          scp -r "${ssh_options[@]}" scripts "$deploy_host:~/twiiiins/Twiiiins/" || true
+          scp "${ssh_options[@]}" scripts/migrate-newsletter.sql "$deploy_host:~/twiiiins/Twiiiins/scripts/"
 
           echo "=== Install frontend artifact on remote host ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'ENDSSH'
+          ssh "${ssh_options[@]}" "$deploy_host" << 'ENDSSH'
             set -e
             TARGET_DIR="$HOME/twiiiins/Twiiiins"
 
@@ -245,7 +245,7 @@ jobs:
           ENDSSH
 
           echo "=== Pull backend image and update services ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'EOF'
+          ssh "${ssh_options[@]}" "$deploy_host" << 'EOF'
             set -e
             cd ~/twiiiins/Twiiiins
 
