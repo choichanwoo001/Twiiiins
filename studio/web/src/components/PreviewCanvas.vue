@@ -10,13 +10,28 @@
           </button>
         </div>
 
-        <select v-if="!isPrototypeView" :value="page" @change="$emit('update:page', $event.target.value)" class="page-select">
+        <select v-if="!isPrototypeView" :value="page" @change="onPageChange($event.target.value)" class="page-select">
+          <option value="/">Home (/)</option>
           <option value="/concert">Concert (/concert)</option>
           <option value="/news">News (/news)</option>
           <option value="/about">About (/about)</option>
+          <option value="/projects">Projects (/projects)</option>
+          <option value="/media">Media (/media)</option>
+          <option value="/contact">Contact (/contact)</option>
+          <option value="/shop">Shop (/shop)</option>
         </select>
 
-        <span class="stage-pill">
+        <div v-if="!isPrototypeView" class="segmented">
+          <button :class="{ active: sourceMode === 'live' }" @click="sourceMode = 'live'">실시간 사이트</button>
+          <button :class="{ active: sourceMode === 'mock' }" @click="sourceMode = 'mock'">내장 캔버스</button>
+        </div>
+
+        <span v-if="!isPrototypeView && sourceMode === 'live'" class="bridge-pill" :class="{ online: bridgeConnected }">
+          <span class="b-dot"></span>
+          {{ bridgeConnected ? '브릿지 연결됨' : '로컬 5173 대기 중' }}
+        </span>
+
+        <span v-else class="stage-pill">
           {{ isPrototypeView ? '인터랙티브 프로토타입 (샌드박스)' : activeJob?.status === 'PREVIEW_READY' ? '격리 프리뷰' : '공개 화면 Editor' }}
         </span>
       </div>
@@ -29,17 +44,35 @@
 
     <!-- Luminous White Stage inside Obsidian Backdrop -->
     <div class="stage">
-      <!-- Sandboxed Prototype iframe (Path 2) -->
+      <!-- 1. Sandboxed Prototype iframe (Path 2) -->
       <iframe
         v-if="isPrototypeView"
         class="paper-frame"
-        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '960px' }"
+        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '1120px' }"
         sandbox="allow-scripts"
         :srcdoc="activeJob.prototypeHtml"
         title="Twiiiins Interactive Prototype"
       ></iframe>
 
-      <!-- Twiiiins Public Page Canvas (Editor / Preview) -->
+      <!-- 2. Live Twiiiins Frontend iframe with postMessage Overlay Bridge -->
+      <div
+        v-else-if="sourceMode === 'live'"
+        class="live-wrap"
+        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '1120px' }"
+      >
+        <div v-if="!bridgeConnected" class="bridge-tip">
+          실시간 연결: <code>frontend/</code>에서 <code>VITE_STUDIO_BRIDGE=true VITE_DUMMY_DATA=true npm run dev</code> 실행 시 자동 연결됩니다.
+        </div>
+        <iframe
+          ref="liveFrame"
+          class="paper-frame"
+          :src="liveBaseUrl + page"
+          title="Twiiiins Live Editor Preview"
+          @load="syncToLiveFrame"
+        ></iframe>
+      </div>
+
+      <!-- 3. Built-in Offline Fallback Canvas -->
       <div
         v-else
         class="paper"
@@ -49,9 +82,9 @@
         <div class="tw-header">
           <span class="tw-logo">TWIIIINS</span>
           <nav class="tw-nav">
-            <button :class="{ current: page === '/about' }" @click="mode === 'browse' && $emit('update:page', '/about')">ABOUT</button>
-            <button :class="{ current: page === '/news' }" @click="mode === 'browse' && $emit('update:page', '/news')">NEWS</button>
-            <button :class="{ current: page === '/concert' }" @click="mode === 'browse' && $emit('update:page', '/concert')">CONCERT</button>
+            <button :class="{ current: page === '/about' }" @click="mode === 'browse' && onPageChange('/about')">ABOUT</button>
+            <button :class="{ current: page === '/news' }" @click="mode === 'browse' && onPageChange('/news')">NEWS</button>
+            <button :class="{ current: page === '/concert' }" @click="mode === 'browse' && onPageChange('/concert')">CONCERT</button>
             <span class="tw-lang">EN / DE</span>
           </nav>
         </div>
@@ -62,14 +95,14 @@
               class="tw-title taggable"
               :class="{ tagged: isTagged('page-title') }"
               :style="{ color: pageMeta.color }"
-              @click="onElementClick({ id: 'page-title', label: `페이지 제목 (${pageMeta.title})`, source: `views/${pageMeta.file}:14`, isDbBound: false })"
+              @click="onElementClick({ id: 'page-title', label: `페이지 제목 (${pageMeta.title})`, source: `src/views/${pageMeta.file}:14`, isDbBound: false })"
             >
               {{ pageMeta.title }}
             </div>
             <p
               class="tw-desc taggable"
               :class="{ tagged: isTagged('page-desc') }"
-              @click="onElementClick({ id: 'page-desc', label: '페이지 소개 문구', source: `views/${pageMeta.file}:18`, isDbBound: false })"
+              @click="onElementClick({ id: 'page-desc', label: '페이지 소개 문구', source: `src/views/${pageMeta.file}:18`, isDbBound: false })"
             >
               Twiiiins official public page styled with website-design.md tokens.
             </p>
@@ -79,16 +112,15 @@
             <div
               class="tw-section-head taggable"
               :class="{ tagged: isTagged('section-head') }"
-              @click="onElementClick({ id: 'section-head', label: 'Upcoming Events 소제목', source: 'ConcertSection.vue:9', isDbBound: false })"
+              @click="onElementClick({ id: 'section-head', label: 'Upcoming Events 소제목', source: 'src/components/ConcertSection.vue:9', isDbBound: false })"
             >
               UPCOMING EVENTS
             </div>
 
-            <!-- DB-Bound Concert Card: taggable for UI format OR Path 0 content intent (#35) -->
             <div
               class="tw-card taggable db-bound"
               :class="{ tagged: isTagged('db-concert-1') }"
-              @click="onElementClick({ id: 'db-concert-1', label: '공연 카드 #1 (DB 연동)', source: 'ConcertSection.vue · concerts#42', isDbBound: true })"
+              @click="onElementClick({ id: 'db-concert-1', label: '공연 카드 #1 (DB 연동)', source: 'src/components/ConcertSection.vue:24', isDbBound: true })"
             >
               <div class="tw-card-top">
                 <span>14.12.2026 · 19:30</span>
@@ -101,7 +133,7 @@
             <div
               class="tw-card taggable db-bound"
               :class="{ tagged: isTagged('db-concert-2') }"
-              @click="onElementClick({ id: 'db-concert-2', label: '공연 카드 #2 (DB 연동)', source: 'ConcertSection.vue · concerts#43', isDbBound: true })"
+              @click="onElementClick({ id: 'db-concert-2', label: '공연 카드 #2 (DB 연동)', source: 'src/components/ConcertSection.vue:24', isDbBound: true })"
             >
               <div class="tw-card-top">
                 <span>22.01.2027 · 20:00</span>
@@ -114,7 +146,7 @@
             <button
               class="tw-btn taggable"
               :class="{ tagged: isTagged('cta-btn') }"
-              @click="onElementClick({ id: 'cta-btn', label: '공통 문의/티켓 버튼', source: 'common/BaseButton.vue', isDbBound: false })"
+              @click="onElementClick({ id: 'cta-btn', label: '공통 문의/티켓 버튼', source: 'src/components/common/BaseButton.vue:1', isDbBound: false })"
             >
               CONTACT FOR BOOKING
             </button>
@@ -126,7 +158,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const props = defineProps({
   page: { type: String, default: '/concert' },
@@ -137,6 +169,11 @@ const props = defineProps({
 const emit = defineEmits(['update:page', 'toggle-tag']);
 const mode = ref('select');
 const viewport = ref('pc');
+const sourceMode = ref('mock'); // 'live' | 'mock'
+const bridgeConnected = ref(false);
+const liveFrame = ref(null);
+
+const liveBaseUrl = (import.meta.env.VITE_TWIIIINS_PREVIEW_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 const isPrototypeView = computed(
   () => props.activeJob?.status === 'PROTOTYPE_REVIEW' && Boolean(props.activeJob?.prototypeHtml)
@@ -145,6 +182,9 @@ const isPrototypeView = computed(
 const pageMeta = computed(() => {
   if (props.page === '/news') return { title: 'NEWS', color: '#943C31', file: 'News.vue' };
   if (props.page === '/about') return { title: 'ABOUT', color: '#8B4513', file: 'About.vue' };
+  if (props.page === '/projects') return { title: 'PROJECTS', color: '#5B8793', file: 'Projects.vue' };
+  if (props.page === '/contact') return { title: 'CONTACT', color: '#815D47', file: 'Contact.vue' };
+  if (props.page === '/shop') return { title: 'SHOP', color: '#60867E', file: 'Shop.vue' };
   return { title: 'CONCERT', color: '#9D8963', file: 'Concert.vue' };
 });
 
@@ -156,6 +196,60 @@ function onElementClick(tag) {
   if (mode.value !== 'select') return;
   emit('toggle-tag', tag);
 }
+
+function postToLive(payload) {
+  const win = liveFrame.value?.contentWindow;
+  if (!win) return;
+  win.postMessage(payload, '*');
+}
+
+function syncToLiveFrame() {
+  postToLive({ type: 'STUDIO_SET_MODE', mode: mode.value });
+  postToLive({ type: 'STUDIO_SYNC_TAGS', tagIds: props.tags.map((t) => t.id) });
+}
+
+function onPageChange(nextPath) {
+  emit('update:page', nextPath);
+  if (sourceMode.value === 'live' && bridgeConnected.value) {
+    postToLive({ type: 'STUDIO_NAVIGATE', path: nextPath });
+  }
+}
+
+function onBridgeMessage(event) {
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'STUDIO_BRIDGE_READY') {
+    bridgeConnected.value = true;
+    syncToLiveFrame();
+  } else if (msg.type === 'STUDIO_ELEMENT_CLICKED' && msg.tag) {
+    emit('toggle-tag', msg.tag);
+  } else if (msg.type === 'STUDIO_ROUTE_CHANGED' && typeof msg.path === 'string') {
+    if (!/^\/(admin|login)/i.test(msg.path) && msg.path !== props.page) {
+      emit('update:page', msg.path);
+    }
+  }
+}
+
+watch(mode, () => {
+  if (sourceMode.value === 'live') postToLive({ type: 'STUDIO_SET_MODE', mode: mode.value });
+});
+
+watch(
+  () => props.tags,
+  () => {
+    if (sourceMode.value === 'live') {
+      postToLive({ type: 'STUDIO_SYNC_TAGS', tagIds: props.tags.map((t) => t.id) });
+    }
+  },
+  { deep: true }
+);
+
+watch(sourceMode, (val) => {
+  if (val !== 'live') bridgeConnected.value = false;
+});
+
+onMounted(() => window.addEventListener('message', onBridgeMessage));
+onBeforeUnmount(() => window.removeEventListener('message', onBridgeMessage));
 </script>
 
 <style scoped>
@@ -166,17 +260,19 @@ function onElementClick(tag) {
   min-height: 0;
 }
 .toolbar {
-  height: 46px;
-  padding: 0 16px;
+  min-height: 46px;
+  padding: 6px 16px;
   background: var(--obs-bg);
   border-bottom: 1px solid var(--obs-border);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -212,24 +308,59 @@ function onElementClick(tag) {
   font-size: 11.5px;
   color: var(--obs-text);
 }
-.stage-pill {
+.stage-pill,
+.bridge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--obs-muted);
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid var(--obs-border);
 }
+.bridge-pill .b-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--obs-subtle);
+}
+.bridge-pill.online {
+  color: var(--obs-success);
+  border-color: rgba(74, 222, 128, 0.35);
+}
+.bridge-pill.online .b-dot {
+  background: var(--obs-success);
+}
 .stage {
   flex: 1;
   overflow: auto;
-  padding: 28px 24px;
+  padding: 24px;
   display: flex;
   justify-content: center;
   align-items: flex-start;
 }
+.live-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: max-width 0.2s ease;
+}
+.bridge-tip {
+  font-size: 11.5px;
+  color: var(--obs-muted);
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+.bridge-tip code {
+  color: var(--obs-bronze);
+}
 .paper-frame {
   width: 100%;
-  height: 540px;
+  height: 620px;
   border: 1px solid var(--obs-border);
   border-radius: var(--radius-md);
   background: #FFFFFF;
