@@ -17,6 +17,10 @@ public class Mailing {
     @Column(nullable = false, length = 255) private String titleDe;
     @Lob @Column(columnDefinition = "LONGTEXT") private String htmlEn;
     @Lob @Column(columnDefinition = "LONGTEXT") private String htmlDe;
+    @Column(length = 2048) private String pdfUrlEn;
+    @Column(length = 2048) private String pdfUrlDe;
+    @Column(length = 255) private String pdfFilenameEn;
+    @Column(length = 255) private String pdfFilenameDe;
     @Lob @Column(columnDefinition = "LONGTEXT") private String images;
     private boolean paused;
     private String pauseReason;

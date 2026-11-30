@@ -18,6 +18,11 @@ export const newsletterService = {
     for (const file of files) data.append('files', file)
     return unwrapApiResponse(await api.post('/admin/newsletter/images', data, { handleErrorLocally: true }))
   },
+  uploadPdf: async file => {
+    const data = new FormData()
+    data.append('file', file)
+    return unwrapApiResponse(await api.post('/admin/newsletter/pdf', data, { handleErrorLocally: true }))
+  },
   publish: id => post(`/admin/news/${id}/publish`),
   send: (id, version, publishToNews, expectedAudience) => post(`/admin/news/${id}/send`, { version, publishToNews, expectedAudience }),
   previewDraft: async (data, language) => unwrapApiResponse(await api.post('/admin/newsletter/preview', { ...data, language }, { handleErrorLocally: true, timeout: 10000 })),

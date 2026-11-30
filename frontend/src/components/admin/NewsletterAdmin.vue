@@ -29,7 +29,7 @@
       </div>
       <div class="compose-layout">
       <form class="compose" :aria-busy="busy" @submit.prevent="run(save, '서버에 저장했습니다.', '글 저장 중…')">
-        <fieldset class="compose-fields" :disabled="busy || confirmOpen"><NewsletterFields v-model="form" v-model:language="language" :busy="busy || confirmOpen" :uploading="uploading" @upload="upload" /></fieldset>
+        <fieldset class="compose-fields" :disabled="busy || confirmOpen"><NewsletterFields v-model="form" v-model:language="language" :busy="busy || confirmOpen" :uploading="uploading" :uploading-pdf="uploadingPdf" @upload="upload" @upload-pdf="uploadPdf" /></fieldset>
         <section class="action-group"><h3>1. 초안 저장 · 화면 확인</h3><p>작성 내용을 저장하거나 메일 화면을 확인합니다. 구독자에게 보내지 않습니다.</p><div class="row"><button :disabled="busy">저장</button><button type="button" :disabled="busy" @click="preview">메일 미리보기</button></div></section>
         <section v-if="settings.testRecipients?.length" class="action-group"><h3>2. 테스트 메일</h3><p>선택한 테스트 주소 한 곳으로 현재 언어의 메일을 보냅니다.</p><div class="row"><label>테스트 수신 주소<select v-model="testEmail"><option v-for="email in settings.testRecipients" :key="email">{{ email }}</option></select></label><button type="button" :disabled="busy || !settings.available || !testEmail || settings.paused" @click="run(async () => { await save(); await service.test(form.id, language, testEmail) }, '테스트 메일을 대기열에 등록했습니다.')">{{ language.toUpperCase() }} 테스트 발송</button></div></section>
         <section class="action-group publish-group">
@@ -44,7 +44,7 @@
             </label>
             <button type="button" class="publication-button" :disabled="publicationDisabled" @click="executePublication">{{ publicationLabel }}</button>
           </div>
-          <p>게시·발송에는 English 또는 Deutsch 중 한 언어의 제목·본문이 필요합니다. 발송 등록 완료 후 메일별 진행 상황은 ‘발송 기록’에서 확인하세요.</p>
+          <p>게시·발송에는 English 또는 Deutsch 중 한 언어의 제목과 본문(또는 PDF)이 필요합니다. 발송 등록 완료 후 메일별 진행 상황은 ‘발송 기록’에서 확인하세요.</p>
         </section>
       </form>
       <NewsletterPreview :form="form" :language="language" />
@@ -54,7 +54,7 @@
         <p class="list-help">서버에 저장된 뉴스레터 글 목록입니다. ‘초안’은 사이트에 공개되지 않으며, ‘게시’는 Media → News에 공개됩니다. 작성 중인 내용과 사진 변경은 저장해야 반영됩니다. 발송 기록이 있는 글은 News 목록에서 삭제하고 보관합니다. 발송 기록과 공개 발송 메일의 웹 보기 주소는 유지됩니다.</p>
         <label>검색<input v-model="search" placeholder="제목 검색"></label>
         <div class="table-scroll"><table><thead><tr><th>날짜</th><th>제목</th><th>상태</th><th>작업</th></tr></thead><tbody>
-          <tr v-for="item in filteredNews" :key="item.id"><td>{{ item.date }}</td><td>{{ item.title }}</td><td><span class="item-status" :class="{ published: item.status === 'PUBLISHED' && !item.archived }">{{ item.archived ? '보관' : item.status === 'DRAFT' ? (mailingFor(item.id) ? '미게시' : '초안') : '게시' }}{{ mailingFor(item.id) ? ' · 발송 등록됨' : '' }}</span></td><td><button :disabled="busy || confirmOpen" @click="openSavedItem(item)">수정</button> <button :disabled="busy || confirmOpen || item.archived" @click="ask(mailingFor(item.id) ? '이 글을 보관할까요? 발송 기록은 유지됩니다.' : '이 글을 서버에서 삭제할까요? 삭제한 초안은 새로고침해도 다시 나타나지 않습니다.', () => deleteItem(item))">{{ item.archived ? '보관됨' : mailingFor(item.id) ? (item.status === 'PUBLISHED' ? '목록에서 삭제' : '보관') : '삭제' }}</button></td></tr>
+          <tr v-for="item in filteredNews" :key="item.id"><td>{{ item.date }}</td><td>{{ item.title }}<span v-if="item.pdfUrlEn || item.pdfUrlDe" class="pdf-tag">PDF</span></td><td><span class="item-status" :class="{ published: item.status === 'PUBLISHED' && !item.archived }">{{ item.archived ? '보관' : item.status === 'DRAFT' ? (mailingFor(item.id) ? '미게시' : '초안') : '게시' }}{{ mailingFor(item.id) ? ' · 발송 등록됨' : '' }}</span></td><td><button :disabled="busy || confirmOpen" @click="openSavedItem(item)">수정</button> <button :disabled="busy || confirmOpen || item.archived" @click="ask(mailingFor(item.id) ? '이 글을 보관할까요? 발송 기록은 유지됩니다.' : '이 글을 서버에서 삭제할까요? 삭제한 초안은 새로고침해도 다시 나타나지 않습니다.', () => deleteItem(item))">{{ item.archived ? '보관됨' : mailingFor(item.id) ? (item.status === 'PUBLISHED' ? '목록에서 삭제' : '보관') : '삭제' }}</button></td></tr>
           <tr v-if="!filteredNews.length"><td colspan="4">저장된 뉴스레터 글이 없습니다.</td></tr>
         </tbody></table></div>
       </section>
@@ -123,6 +123,7 @@ const configurationIssueLabels = {
 }
 const configurationIssueLabel = issue => configurationIssueLabels[issue] || issue
 const uploading = ref(false)
+const uploadingPdf = ref(false)
 const props = defineProps({
   initialNewsId: { type: Number, default: null },
   initialSection: { type: String, default: 'news' }
@@ -134,7 +135,7 @@ const busyLabel = ref('불러오는 중…'), operationState = ref('idle'), publ
 const savedFeedback = ref(false)
 const selectedMailing = ref(null), deliveryRows = ref([]), previewOpen = ref(false), previewData = ref({}), confirmOpen = ref(false), confirmMessage = ref('')
 let pendingAction = null
-function empty() { const today = new Date(); const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-'); return { title: '', titleDe: '', bodyEn: '', bodyDe: '', date, displayOrder: 0, imageUrls: [], videoUrls: [], eventWhenEn: '', eventWhenDe: '', eventLocationEn: '', eventLocationDe: '', ctaLabelEn: '', ctaLabelDe: '', ctaUrl: '' } }
+function empty() { const today = new Date(); const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-'); return { title: '', titleDe: '', bodyEn: '', bodyDe: '', pdfUrlEn: '', pdfUrlDe: '', pdfFilenameEn: '', pdfFilenameDe: '', date, displayOrder: 0, imageUrls: [], videoUrls: [], eventWhenEn: '', eventWhenDe: '', eventLocationEn: '', eventLocationDe: '', ctaLabelEn: '', ctaLabelDe: '', ctaUrl: '' } }
 const form = ref(empty())
 const editorHeading = ref(null), savedHeading = ref(null)
 const publicationMode = ref('publish')
@@ -164,7 +165,7 @@ const deliveryCounts = computed(() => {
 const statusLabel = state => ({ ACCEPTED: 'SMTP 접수', WAITING: '대기', SENDING: '발송 중', FAILED: '실패', UNKNOWN: '확인 필요', SKIPPED: '발송 제외' }[state] || state)
 const mailingFor = id => mailings.value.find(m => m.newsId === id)
 function reset() { form.value = empty(); language.value = 'en'; publicationMode.value = 'publish' }
-function edit(item) { form.value = JSON.parse(JSON.stringify({ ...empty(), ...item, imageUrls: item.imageUrls || [], videoUrls: item.videoUrls || [] })); language.value = 'en'; publicationMode.value = 'publish' }
+function edit(item) { form.value = JSON.parse(JSON.stringify({ ...empty(), ...item, pdfUrlEn: item.pdfUrlEn || '', pdfUrlDe: item.pdfUrlDe || '', pdfFilenameEn: item.pdfFilenameEn || '', pdfFilenameDe: item.pdfFilenameDe || '', imageUrls: item.imageUrls || [], videoUrls: item.videoUrls || [] })); language.value = 'en'; publicationMode.value = 'publish' }
 function openSavedItem(item) {
   edit(item)
   editorHeading.value?.focus()
@@ -195,9 +196,9 @@ async function save() {
 }
 function validatePublication() {
   if (completeNewsLanguages(form.value).length) return
-  if (form.value.title?.trim() || hasNewsText(form.value.bodyEn)) language.value = 'en'
-  else if (form.value.titleDe?.trim() || hasNewsText(form.value.bodyDe)) language.value = 'de'
-  throw new Error('English 또는 Deutsch 중 한 언어의 제목과 본문을 함께 입력하세요. 다른 언어는 비워 두어도 됩니다. 작성 내용은 그대로 유지됩니다.')
+  if (form.value.title?.trim() || hasNewsText(form.value.bodyEn) || form.value.pdfUrlEn?.trim()) language.value = 'en'
+  else if (form.value.titleDe?.trim() || hasNewsText(form.value.bodyDe) || form.value.pdfUrlDe?.trim()) language.value = 'de'
+  throw new Error('English 또는 Deutsch 중 한 언어의 제목과 본문(또는 PDF)을 함께 입력하세요. 다른 언어는 비워 두어도 됩니다. 작성 내용은 그대로 유지됩니다.')
 }
 function publishNews() {
   run(async () => {
@@ -233,6 +234,29 @@ function upload(event) {
     }
     finally { uploading.value = false; event.target.value = '' }
   }, '사진을 추가했습니다. 저장을 누르면 글에 반영됩니다.')
+}
+function uploadPdf({ event, language: targetLang }) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  run(async () => {
+    uploadingPdf.value = true
+    try {
+      const uploaded = await service.uploadPdf(file)
+      const fallbackTitle = (uploaded.filename || file.name || '').replace(/\.pdf$/i, '').trim()
+      if (targetLang === 'de') {
+        form.value.pdfUrlDe = uploaded.url
+        form.value.pdfFilenameDe = uploaded.filename
+        if (!form.value.titleDe?.trim() && fallbackTitle) form.value.titleDe = fallbackTitle
+      } else {
+        form.value.pdfUrlEn = uploaded.url
+        form.value.pdfFilenameEn = uploaded.filename
+        if (!form.value.title?.trim() && fallbackTitle) form.value.title = fallbackTitle
+      }
+    } finally {
+      uploadingPdf.value = false
+      event.target.value = ''
+    }
+  }, 'PDF를 업로드했습니다. 저장을 누르면 글에 반영됩니다.', 'PDF 업로드 중…')
 }
 function preview() { run(async () => { previewData.value = await service.previewDraft(form.value, language.value); previewOpen.value = true }) }
 function ask(text, action) { confirmMessage.value = text; pendingAction = action; confirmOpen.value = true }
@@ -357,6 +381,7 @@ label > input, label > select { display: block; margin-top: .35rem; }
 .verification-help p { line-height: 1.7; }
 .item-status { display: inline-block; padding: .25rem .55rem; border-radius: 1rem; background: var(--admin-tint); font-weight: 600; }
 .item-status.published { background: #e2f3eb; color: #225c43; }
+.pdf-tag { display: inline-block; margin-inline-start: .4rem; padding: .1rem .4rem; border-radius: .25rem; background: #943c31; color: #fff; font-size: .72rem; font-weight: 700; vertical-align: middle; }
 .table-scroll { overflow-x: auto; background: var(--admin-surface); border-radius: .55rem; }
 table { border-collapse: collapse; min-width: 34rem; width: 100%; font-size: .9rem; }
 th, td { text-align: left; padding: .7rem; border-bottom: 1px solid var(--admin-line); overflow-wrap: anywhere; }

@@ -987,4 +987,67 @@ class NewsletterIntegrationTest {
         envelope = worker.claim(); assertNotNull(envelope); assertTrue(envelope.html().contains("<h1>Legacy queued body</h1>"));
         assertTrue(envelope.html().contains("/newsletter/unsubscribe?token="));
     }
+
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void pdfNewsletterUploadsPublishesPreviewsAndAttachesPdfToMimeEmail() throws Exception {
+        byte[] pdfBytes;
+        try (var doc = new org.apache.pdfbox.pdmodel.PDDocument(); var out = new java.io.ByteArrayOutputStream()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4));
+            doc.save(out);
+            pdfBytes = out.toByteArray();
+        }
+        var badFile = new org.springframework.mock.web.MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
+        mvc.perform(multipart("/api/admin/newsletter/pdf").file(badFile)).andExpect(status().isBadRequest());
+
+        var pdfFile = new org.springframework.mock.web.MockMultipartFile("file", "TWIIIINS-Dec-2026.pdf", "application/pdf", pdfBytes);
+        String uploadResp = mvc.perform(multipart("/api/admin/newsletter/pdf").file(pdfFile))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.filename").value("TWIIIINS-Dec-2026.pdf"))
+            .andExpect(jsonPath("$.data.previewUrls[0]").exists())
+            .andReturn().getResponse().getContentAsString();
+        String pdfUrl = json.readTree(uploadResp).path("data").path("url").asText();
+        String previewSliceUrl = json.readTree(uploadResp).path("data").path("previewUrls").get(0).asText();
+        assertTrue(pdfUrl.startsWith("/uploads/file/"));
+        assertTrue(previewSliceUrl.startsWith("/uploads/file/pdf-previews/"));
+
+        var req = new java.util.HashMap<String, Object>();
+        req.put("date", "2026-12-01");
+        req.put("title", "December 2026 Newsletter");
+        req.put("bodyEn", "");
+        req.put("pdfUrlEn", pdfUrl);
+        req.put("pdfFilenameEn", "TWIIIINS-Dec-2026.pdf");
+        String created = mvc.perform(post("/api/admin/news").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(req)))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = json.readTree(created).path("data").path("id").asLong();
+
+        mvc.perform(post("/api/admin/news/" + id + "/publish")).andExpect(status().isOk());
+        mvc.perform(get("/api/media/news/" + id).param("lang", "en"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.pdfUrlEn").value(pdfUrl))
+            .andExpect(jsonPath("$.data.pdfFilenameEn").value("TWIIIINS-Dec-2026.pdf"));
+
+        Map<String, Object> previewDe = mailingService.preview(id, "de");
+        assertEquals("December 2026 Newsletter", previewDe.get("title"));
+        assertEquals(pdfUrl, previewDe.get("pdfUrl"));
+        assertTrue(previewDe.get("html").toString().contains("Open / Download PDF"));
+        assertTrue(previewDe.get("html").toString().contains(previewSliceUrl));
+
+        active("pdf-reader@example.com", "en"); clearNotificationJobs();
+        NewsDto saved = news.adminGet(id);
+        mailingService.send(id, saved.getVersion());
+        tickQueuedMail();
+
+        var captor = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(captor.capture());
+        MimeMessage message = captor.getValue();
+        message.saveChanges();
+        assertTrue(message.getContentType().startsWith("multipart/mixed"));
+        var mixed = (jakarta.mail.Multipart) message.getContent();
+        assertEquals(2, mixed.getCount());
+        var attachmentPart = mixed.getBodyPart(1);
+        assertEquals(jakarta.mail.Part.ATTACHMENT, attachmentPart.getDisposition());
+        assertEquals("TWIIIINS-Dec-2026.pdf", attachmentPart.getFileName());
+        assertArrayEquals(pdfBytes, attachmentPart.getInputStream().readAllBytes());
+        assertEquals("ACCEPTED", deliveries.findAll().get(0).getStatus());
+    }
 }

@@ -29,6 +29,10 @@ public class NewsDto {
     private String titleDe;
     private String bodyEn;
     private String bodyDe;
+    private String pdfUrlEn;
+    private String pdfUrlDe;
+    private String pdfFilenameEn;
+    private String pdfFilenameDe;
     private String body;
     private String status;
     private String source;

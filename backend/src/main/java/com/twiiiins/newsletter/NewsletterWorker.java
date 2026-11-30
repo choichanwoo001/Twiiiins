@@ -29,9 +29,10 @@ public class NewsletterWorker {
     private final com.twiiiins.security.AdminSessionRepository sessions;
     private final SubscriptionService subscriptions;
     private final NewsletterContent content;
+    private final com.twiiiins.service.FileStorageService storage;
     private final TransactionTemplate transactions;
 
-    public record Envelope(Long id, String email, String title, String html, String unsubscribe) {}
+    public record Envelope(Long id, String email, String title, String html, String unsubscribe, String pdfUrl, String pdfFilename) {}
 
     public Envelope claim() {
         return queue.claim(this::prepareEnvelope);
@@ -41,6 +42,8 @@ public class NewsletterWorker {
         String title;
         String html;
         String unsubscribe = null;
+        String pdfUrl = null;
+        String pdfFilename = null;
         if ("WELCOME".equals(delivery.getKind())) {
             boolean de = "de".equals(delivery.getLanguage());
             title = de ? "Willkommen beim TWIIIINS-Newsletter" : "Welcome to the TWIIIINS newsletter";
@@ -61,16 +64,23 @@ public class NewsletterWorker {
             boolean de = "de".equals(delivery.getLanguage());
             title = de ? mailing.getTitleDe() : mailing.getTitleEn();
             html = de ? mailing.getHtmlDe() : mailing.getHtmlEn();
+            pdfUrl = de ? mailing.getPdfUrlDe() : mailing.getPdfUrlEn();
+            pdfFilename = de ? mailing.getPdfFilenameDe() : mailing.getPdfFilenameEn();
             String view = mailing.isPublishToNews()
                 ? settings.getPublicUrl() + "/media?section=news&newsId=" + mailing.getNewsId() + "&lang=" + delivery.getLanguage()
                 : null;
             unsubscribe = settings.getPublicUrl() + "/newsletter/unsubscribe?token=" + subscriptions.unsubscribeToken(subscriber) + "&lang=" + delivery.getLanguage();
             html = content.complete(html, delivery.getLanguage(), settings, view, unsubscribe, false);
-        } else { title = delivery.getTestTitle(); html = delivery.getTestHtml(); }
+        } else {
+            title = delivery.getTestTitle();
+            html = delivery.getTestHtml();
+            pdfUrl = delivery.getTestPdfUrl();
+            pdfFilename = delivery.getTestPdfFilename();
+        }
         if ("TEST".equals(delivery.getKind())) html = content.complete(html, delivery.getLanguage(), settings, null, null, true);
         if ("CONFIRM".equals(delivery.getKind())) html = "<!doctype html><html><body><div style=\"max-width:640px;margin:auto;font-family:Arial,sans-serif;line-height:1.6\">" + html
             + "<hr><p>" + content.escape(settings.getOperator()) + "<br>" + content.escape(settings.getReplyTo()) + "</p></div></body></html>";
-        return new Envelope(delivery.getId(), delivery.getEmail(), title, html, unsubscribe);
+        return new Envelope(delivery.getId(), delivery.getEmail(), title, html, unsubscribe, pdfUrl, pdfFilename);
     }
 
     @Scheduled(initialDelayString = "${app.newsletter.worker-initial-delay:30000}", fixedDelay = 1000)
@@ -92,7 +102,25 @@ public class NewsletterWorker {
             var html = new jakarta.mail.internet.MimeBodyPart();
             html.setContent(envelope.html(), "text/html; charset=UTF-8");
             alternative.addBodyPart(plain); alternative.addBodyPart(html);
-            message.setContent(alternative);
+            if (envelope.pdfUrl() != null && !envelope.pdfUrl().isBlank()) {
+                java.nio.file.Path pdfPath = storage.resolveStoredPath(envelope.pdfUrl())
+                    .orElseThrow(() -> new MailPreparationException("Newsletter PDF attachment not found"));
+                byte[] pdfBytes = java.nio.file.Files.readAllBytes(pdfPath);
+                var mixed = new jakarta.mail.internet.MimeMultipart("mixed");
+                var bodyPart = new jakarta.mail.internet.MimeBodyPart();
+                bodyPart.setContent(alternative);
+                mixed.addBodyPart(bodyPart);
+                var attachment = new jakarta.mail.internet.MimeBodyPart();
+                String attachmentName = envelope.pdfFilename() != null && !envelope.pdfFilename().isBlank()
+                    ? envelope.pdfFilename() : "TWIIIINS-Newsletter.pdf";
+                attachment.setDataHandler(new jakarta.activation.DataHandler(new jakarta.mail.util.ByteArrayDataSource(pdfBytes, "application/pdf")));
+                attachment.setDisposition(jakarta.mail.Part.ATTACHMENT);
+                attachment.setFileName(jakarta.mail.internet.MimeUtility.encodeText(attachmentName, "UTF-8", null));
+                mixed.addBodyPart(attachment);
+                message.setContent(mixed);
+            } else {
+                message.setContent(alternative);
+            }
             if (envelope.unsubscribe() != null) message.setHeader("List-Unsubscribe", "<" + envelope.unsubscribe() + ">");
             sender.send(message);
         } catch (Exception e) {

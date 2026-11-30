@@ -8,6 +8,16 @@ import com.twiiiins.entity.News;
 
 @Component
 public class NewsletterContent {
+    private final NewsletterPdfPreviewService pdfPreviews;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public NewsletterContent(NewsletterPdfPreviewService pdfPreviews) {
+        this.pdfPreviews = pdfPreviews;
+    }
+
+    public NewsletterContent() {
+        this.pdfPreviews = null;
+    }
     private static final Safelist ALLOWED = new Safelist().addTags("p", "br", "strong", "em", "h2", "h3", "ul", "ol", "li", "a")
         .addAttributes("a", "href").addProtocols("a", "href", "https").addEnforcedAttribute("a", "rel", "noopener noreferrer");
     public String clean(String html) { return Jsoup.clean(html == null ? "" : html, ALLOWED); }
@@ -52,19 +62,38 @@ public class NewsletterContent {
     private String safe(String value) { return value == null ? "" : value; }
     private String first(String preferred, String fallback) { return preferred == null || preferred.isBlank() ? safe(fallback) : preferred; }
     public boolean completeLanguage(String title, String body) {
-        return title != null && !title.isBlank() && !text(clean(body)).replace('\u00a0', ' ').isBlank();
+        return completeLanguage(title, body, null);
+    }
+    public boolean completeLanguage(String title, String body, String pdfUrl) {
+        boolean hasBody = !text(clean(body)).replace('\u00a0', ' ').isBlank();
+        boolean hasPdf = pdfUrl != null && !pdfUrl.isBlank();
+        return title != null && !title.isBlank() && (hasBody || hasPdf);
     }
     public String languageFor(String title, String body, String titleDe, String bodyDe, String requested) {
+        return languageFor(title, body, null, titleDe, bodyDe, null, requested);
+    }
+    public String languageFor(String title, String body, String pdfUrlEn, String titleDe, String bodyDe, String pdfUrlDe, String requested) {
         SubscriptionService.language(requested);
-        boolean en = completeLanguage(title, body), de = completeLanguage(titleDe, bodyDe);
+        boolean en = completeLanguage(title, body, pdfUrlEn), de = completeLanguage(titleDe, bodyDe, pdfUrlDe);
         if ("de".equals(requested)) return de || !en ? "de" : "en";
         return en || !de ? "en" : "de";
     }
     public String languageFor(News news, String requested) {
-        return languageFor(news.getTitle(), news.getBodyEn(), news.getTitleDe(), news.getBodyDe(), requested);
+        return languageFor(news.getTitle(), news.getBodyEn(), news.getPdfUrlEn(), news.getTitleDe(), news.getBodyDe(), news.getPdfUrlDe(), requested);
     }
     public String title(News news, String requested) {
         return "de".equals(languageFor(news, requested)) ? first(news.getTitleDe(), news.getTitle()) : first(news.getTitle(), news.getTitleDe());
+    }
+    public String pdfUrl(News news, String requested) {
+        return "de".equals(languageFor(news, requested)) ? first(news.getPdfUrlDe(), news.getPdfUrlEn()) : first(news.getPdfUrlEn(), news.getPdfUrlDe());
+    }
+    public String pdfFilename(News news, String requested) {
+        boolean de = "de".equals(languageFor(news, requested));
+        String preferredUrl = de ? news.getPdfUrlDe() : news.getPdfUrlEn();
+        if (preferredUrl != null && !preferredUrl.isBlank()) {
+            return safe(de ? news.getPdfFilenameDe() : news.getPdfFilenameEn());
+        }
+        return safe(de ? news.getPdfFilenameEn() : news.getPdfFilenameDe());
     }
     private String image(String value, String base, String alt) {
         return "<p style=\"margin:24px 0;\"><img width=\"640\" style=\"display:block;width:100%;max-width:640px;height:auto;border-radius:16px;\" alt=\"" + escape(alt) + "\" src=\"" + escape(url(value, base)) + "\"></p>";
@@ -87,6 +116,14 @@ public class NewsletterContent {
         String label = de ? first(news.getCtaLabelDe(), news.getCtaLabelEn()) : first(news.getCtaLabelEn(), news.getCtaLabelDe());
         var body = Jsoup.parseBodyFragment(clean(de ? news.getBodyDe() : news.getBodyEn()));
         body.select("a").attr("style", "color:" + INK + ";text-decoration:underline;");
+        String pdf = pdfUrl(news, language);
+        String pdfName = pdfFilename(news, language);
+        String renderedBody = body.body().html();
+        if (!pdf.isBlank() && text(renderedBody).replace('\u00a0', ' ').isBlank()) {
+            renderedBody = "<p>" + (de
+                ? "Unseren aktuellen Newsletter finden Sie als PDF im Anhang. Sie k&ouml;nnen ihn direkt in Ihrer E-Mail-App ansehen oder unten &ouml;ffnen."
+                : "Please find our latest newsletter attached as a PDF. You can preview it directly in your email app or open it below.") + "</p>";
+        }
         String details = "";
         if (!when.isBlank() || !location.isBlank()) details = "<p style=\"margin:20px 0 28px;text-align:center;font-size:18px;line-height:1.5;color:#1E1D1D;\">"
             + escape(when) + (!when.isBlank() && !location.isBlank() ? "<br>" : "") + escape(location) + "</p>";
@@ -94,6 +131,26 @@ public class NewsletterContent {
         var gallery = new StringBuilder();
         for (int i = 1; i < images.size(); i++) gallery.append(image(images.get(i), base, ""));
         var actions = new StringBuilder();
+        if (!pdf.isBlank()) {
+            String pdfHref = url(pdf, base);
+            java.util.List<String> pdfSlices = pdfPreviews == null ? java.util.List.of() : pdfPreviews.previewUrlsFor(pdf);
+            if (!pdfSlices.isEmpty()) {
+                actions.append("<div style=\"margin:24px 0;border:1px solid #E5E5E5;border-radius:12px;overflow:hidden;background:#FFFFFF;font-size:0;line-height:0;\"><a href=\"")
+                    .append(escape(pdfHref)).append("\" style=\"display:block;text-decoration:none;\">");
+                for (int i = 0; i < pdfSlices.size(); i++) {
+                    actions.append("<img width=\"640\" style=\"display:block;width:100%;max-width:640px;height:auto;border:0;margin:0;\" alt=\"")
+                        .append(i == 0 ? escape(title) : "").append("\" src=\"").append(escape(url(pdfSlices.get(i), base))).append("\">");
+                }
+                actions.append("</a></div>");
+            }
+            String pdfButtonLabel = de ? "PDF \u00f6ffnen / herunterladen" : "Open / Download PDF";
+            actions.append("<p style=\"margin:24px 0 8px;\"><a style=\"display:inline-block;background:#943C31;color:#FFFFFF;padding:14px 24px;font-size:16px;font-weight:bold;text-decoration:none;\" href=\"")
+                .append(escape(pdfHref)).append("\">").append(escape(pdfButtonLabel)).append("</a></p>");
+            if (!pdfName.isBlank()) {
+                actions.append("<p style=\"margin:0 0 24px;font-size:13px;color:#555555;\">")
+                    .append(escape(pdfName)).append("</p>");
+            }
+        }
         if (news.getCtaUrl() != null && !news.getCtaUrl().isBlank()) {
             String href = buttonUrl(news.getCtaUrl());
             if (!label.isBlank()) actions.append("<p style=\"margin:28px 0;\"><a style=\"display:inline-block;background:#943C31;color:#FFFFFF;padding:14px 24px;font-size:16px;font-weight:bold;text-decoration:none;\" href=\"")
@@ -103,7 +160,7 @@ public class NewsletterContent {
             if (!video.isBlank()) actions.append("<p>").append(link(url(video, base), de ? "Video ansehen" : "Watch video", INK)).append("</p>");
         }
         return expand(TEMPLATE, java.util.Map.of("language", selected, "title", escape(title), "hero", images.isEmpty() ? "" : image(images.get(0), base, title),
-            "details", details, "body", body.body().html(), "gallery", gallery.toString(), "actions", actions.toString(),
+            "details", details, "body", renderedBody, "gallery", gallery.toString(), "actions", actions.toString(),
             "fontBase", fontBase(base)));
     }
     public String complete(String html, String language, NewsletterSettings settings, String view, String unsubscribe, boolean preview) {

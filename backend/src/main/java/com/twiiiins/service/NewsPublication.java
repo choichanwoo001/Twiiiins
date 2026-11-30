@@ -72,9 +72,9 @@ public class NewsPublication {
             throw new IllegalArgumentException("Button URL and at least one button label are required together.");
         }
         if (hasButtonUrl) content.buttonUrl(news.getCtaUrl());
-        if (!content.completeLanguage(news.getTitle(), news.getBodyEn())
-            && !content.completeLanguage(news.getTitleDe(), news.getBodyDe())) {
-            throw new IllegalArgumentException("Enter a title and content together in English or German.");
+        if (!content.completeLanguage(news.getTitle(), news.getBodyEn(), news.getPdfUrlEn())
+            && !content.completeLanguage(news.getTitleDe(), news.getBodyDe(), news.getPdfUrlDe())) {
+            throw new IllegalArgumentException("Enter a title and content (or PDF) together in English or German.");
         }
     }
 

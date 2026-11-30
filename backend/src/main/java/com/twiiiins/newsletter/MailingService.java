@@ -61,6 +61,14 @@ public class MailingService {
         mailing.setTitleEn(content.title(item, "en")); mailing.setTitleDe(content.title(item, "de"));
         mailing.setHtmlEn(content.render(item, "en", settings.getPublicUrl()));
         mailing.setHtmlDe(content.render(item, "de", settings.getPublicUrl()));
+        String pdfEn = content.pdfUrl(item, "en");
+        String pdfDe = content.pdfUrl(item, "de");
+        mailing.setPdfUrlEn(pdfEn.isBlank() ? null : pdfEn);
+        mailing.setPdfUrlDe(pdfDe.isBlank() ? null : pdfDe);
+        String pdfNameEn = content.pdfFilename(item, "en");
+        String pdfNameDe = content.pdfFilename(item, "de");
+        mailing.setPdfFilenameEn(pdfNameEn.isBlank() ? null : pdfNameEn);
+        mailing.setPdfFilenameDe(pdfNameDe.isBlank() ? null : pdfNameDe);
         mailing.setImages(String.join("\n", item.getImageUrls()));
         mailing.setTotalCount(recipients.size());
         mailings.saveAndFlush(mailing);
@@ -84,7 +92,9 @@ public class MailingService {
         News item = news.findById(newsId).orElseThrow(() -> new ResourceNotFoundException("News not found"));
         publication.requireSource(item, News.NEWSLETTER);
         return Map.of("title", content.title(item, language),
-            "html", content.complete(content.render(item, language, settings.getPublicUrl()), language, settings, null, null, true));
+            "html", content.complete(content.render(item, language, settings.getPublicUrl()), language, settings, null, null, true),
+            "pdfUrl", content.pdfUrl(item, language),
+            "pdfFilename", content.pdfFilename(item, language));
     }
     @Transactional public void test(Long newsId, String language, String email) {
         settings.requireReady();
@@ -96,6 +106,12 @@ public class MailingService {
         delivery.setCreatedAt(clock.instant()); delivery.setNextAttempt(clock.instant());
         delivery.setKind("TEST"); delivery.setEmail(email); delivery.setLanguage(language);
         delivery.setTestTitle("[TEST] " + preview.get("title")); delivery.setTestHtml((String) preview.get("html"));
+        String pdfUrl = (String) preview.get("pdfUrl");
+        String pdfFilename = (String) preview.get("pdfFilename");
+        if (pdfUrl != null && !pdfUrl.isBlank()) {
+            delivery.setTestPdfUrl(pdfUrl);
+            delivery.setTestPdfFilename(pdfFilename == null || pdfFilename.isBlank() ? null : pdfFilename);
+        }
         deliveries.save(delivery);
     }
 }

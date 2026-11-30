@@ -17,7 +17,7 @@
                 @error="handleResponsiveImageError($event, news.imageUrls[0])">
               <span class="news-content">
                 <time v-if="news.date" class="news-date" :datetime="news.date">{{ formatNewsDate(news.date) }}</time>
-                <span class="news-title">{{ newsTitle(news) }}</span>
+                <span class="news-title">{{ newsTitle(news) }}<span v-if="newsPdf(news)" class="news-pdf-badge">PDF</span></span>
               </span>
               <svg class="news-expand" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -29,6 +29,21 @@
             <template v-if="news.expanded">
               <div v-if="news.bodyEn || news.bodyDe" class="news-description news-rich" v-html="newsBodyForDisplay(news)"></div>
               <p v-else-if="news.description" class="news-description">{{ translateContent('news', 'description', news.description, news) }}</p>
+              <section v-if="newsPdf(news)" class="news-pdf-viewer" :aria-label="t('Newsletter PDF preview')">
+                <div class="news-pdf-toolbar">
+                  <span class="news-pdf-filename">{{ newsPdf(news).filename || `${newsTitle(news)}.pdf` }}</span>
+                  <div class="news-pdf-actions">
+                    <a class="news-pdf-button" :href="newsPdf(news).url" target="_blank" rel="noopener noreferrer">{{ t('Open PDF') }} ↗</a>
+                    <a class="news-pdf-button news-pdf-download" :href="newsPdf(news).url" :download="newsPdf(news).filename || 'TWIIIINS-Newsletter.pdf'">{{ t('Download PDF') }}</a>
+                  </div>
+                </div>
+                <iframe
+                  class="news-pdf-frame"
+                  :src="newsPdf(news).url"
+                  :title="`${newsTitle(news)} — ${t('Newsletter PDF preview')}`"
+                  loading="lazy"
+                ></iframe>
+              </section>
               <p v-for="(url, index) in news.videoUrls || []" :key="url">
                 <a :href="url" target="_blank" rel="noopener noreferrer">{{ t('Watch video') }} {{ index + 1 }} ↗</a>
               </p>
@@ -50,7 +65,7 @@ import { ImageGrid } from '../components/common'
 import NewsletterSignup from '../components/common/NewsletterSignup.vue'
 import { usePublicNews } from '../composables/usePublicNews'
 import { websiteLanguage } from '../composables/useWebsitePreferences'
-import { newsBody, newsTitle, t, translateContent } from '../composables/useWebsiteTranslation'
+import { newsBody, newsPdf, newsTitle, t, translateContent } from '../composables/useWebsiteTranslation'
 import { getImageSrcset, handleResponsiveImageError } from '../utils/responsiveImages'
 
 const route = useRoute()
@@ -193,6 +208,46 @@ function formatNewsDate(date) {
 .news-rich :deep(p) { margin: 0.7rem 0; }
 .news-rich :deep(ul), .news-rich :deep(ol) { padding-left: 1.5rem; }
 .news-images { margin-top: 1.5rem; }
+.news-pdf-badge {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.2rem;
+  background: #943c31;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.news-pdf-viewer { margin: 1.25rem 0; border: 1px solid var(--color-border); background: #fff; }
+.news-pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-background-soft);
+}
+.news-pdf-filename { font-size: 0.9rem; font-weight: 500; color: var(--color-text); overflow-wrap: anywhere; }
+.news-pdf-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.news-pdf-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.85rem;
+  background: #943c31;
+  color: #fff !important;
+  text-decoration: none !important;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.news-pdf-download {
+  background: transparent;
+  color: #943c31 !important;
+  border: 1px solid #943c31;
+}
+.news-pdf-frame { display: block; width: 100%; height: min(78vh, 52rem); border: 0; background: #fff; }
 
 @media (max-width: 48rem) {
   .news-page {
