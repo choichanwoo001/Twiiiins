@@ -1,0 +1,40 @@
+name: Daily OCI MySQL Backup (04:00 KST)
+
+on:
+  schedule:
+    # 19:00 UTC == 04:00 KST (Asia/Seoul)
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-oci-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run MySQL backup on OCI host
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+
+          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'EOF'
+            set -euo pipefail
+            sed -i 's/\r$//' "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            chmod 700 "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            /bin/bash "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            ls -lh "$HOME/twiiiins/backups/daily" | tail -n 5
+          EOF
