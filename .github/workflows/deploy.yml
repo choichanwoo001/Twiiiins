@@ -296,6 +296,17 @@ jobs:
             docker compose exec -T --interactive=false nginx sh -c "nginx -T 2>/dev/null | grep -q 'location = /'"
             docker compose exec -T --interactive=false nginx sh -c "grep -q '<div id=\"app\"></div>' /usr/share/nginx/html/index.html"
 
+            echo "=== Configure daily MySQL backup cron (04:00 KST / 19:00 UTC) ==="
+            mkdir -p "$HOME/twiiiins/backups/daily" "$HOME/twiiiins/backups/monthly"
+            chmod 700 "$HOME/twiiiins/backups" "$HOME/twiiiins/backups/daily" "$HOME/twiiiins/backups/monthly"
+            sed -i 's/\r$//' "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            chmod 700 "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            CRON_CMD="/bin/bash $HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh >> $HOME/twiiiins/backups/backup.log 2>&1"
+            (crontab -l 2>/dev/null | grep -v 'twiiiins-db-backup\.sh' || true; echo "0 19 * * * $CRON_CMD") | crontab -
+            crontab -l | grep 'twiiiins-db-backup\.sh'
+            /bin/bash "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
+            ls -lh "$HOME/twiiiins/backups/daily" | tail -n 5
+
             echo "=== Backend Container Logs ==="
             sleep 5
             docker logs twiiiins-backend 2>&1 | tail -n 50 || echo "Container not running..."
