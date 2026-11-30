@@ -20,6 +20,8 @@ public class Delivery {
     @JsonIgnore private String subscriptionVersion;
     @Lob @Column(columnDefinition = "LONGTEXT") @JsonIgnore private String testHtml;
     @JsonIgnore private String testTitle;
+    @Column(length = 2048) @JsonIgnore private String testPdfUrl;
+    @Column(length = 255) @JsonIgnore private String testPdfFilename;
     private int attempts;
     private String errorCode;
     private Instant createdAt = Instant.now();

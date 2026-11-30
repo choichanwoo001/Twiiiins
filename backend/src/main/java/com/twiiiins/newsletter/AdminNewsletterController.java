@@ -24,6 +24,7 @@ public class AdminNewsletterController {
     private final NewsletterSettings settings;
     private final NewsletterQueue queue;
     private final FileUploadService uploads;
+    private final NewsletterPdfPreviewService pdfPreviews;
     private final SignupCounts signupCounts;
     public record Send(@NotNull Long version, Boolean publishToNews, MailingService.Audience expectedAudience) {}
     public record Test(@Pattern(regexp = "en|de") @NotNull String language, @NotBlank @Email String email) {}
@@ -32,6 +33,16 @@ public class AdminNewsletterController {
         List<String> urls = new ArrayList<>();
         for (MultipartFile file : files) urls.add(uploads.uploadImage(file).getUrl());
         return ApiResponse.success(urls);
+    }
+    @PostMapping("/newsletter/pdf") public ApiResponse<?> draftPdf(@RequestParam("file") MultipartFile file) {
+        FileUploadResponseDto uploaded = uploads.uploadNewsletterPdf(file);
+        List<String> previewUrls = pdfPreviews.previewUrlsFor(uploaded.getUrl());
+        return ApiResponse.success(Map.of(
+            "url", uploaded.getUrl(),
+            "filename", uploaded.getOriginalFilename(),
+            "size", uploaded.getFileSize(),
+            "previewUrls", previewUrls
+        ));
     }
     @GetMapping("/news") public ApiResponse<?> news(@RequestParam(required = false) @Pattern(regexp = "NEWS|NEWSLETTER") String source) { return ApiResponse.success(news.adminList(source)); }
     @GetMapping("/news/{id}") public ApiResponse<?> news(@PathVariable Long id) { return ApiResponse.success(news.newsletterGet(id)); }
@@ -57,8 +68,11 @@ public class AdminNewsletterController {
         SubscriptionService.language(request.getLanguage());
         com.twiiiins.entity.News item = request.toNews();
         String html = content.render(item, request.getLanguage(), settings.getPublicUrl());
-        return ApiResponse.success(Map.of("title", content.title(item, request.getLanguage()),
-            "html", content.complete(html, request.getLanguage(), settings, null, null, true)));
+        return ApiResponse.success(Map.of(
+            "title", content.title(item, request.getLanguage()),
+            "html", content.complete(html, request.getLanguage(), settings, null, null, true),
+            "pdfUrl", content.pdfUrl(item, request.getLanguage()),
+            "pdfFilename", content.pdfFilename(item, request.getLanguage())));
     }
     @GetMapping("/newsletter/settings") public ApiResponse<?> settings() {
         NewsletterQueue.Status queueStatus = queue.status();

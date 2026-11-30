@@ -36,6 +36,10 @@ CALL newsletter_add_column('news', 'event_location_de', 'VARCHAR(255) NULL');
 CALL newsletter_add_column('news', 'cta_label_en', 'VARCHAR(255) NULL');
 CALL newsletter_add_column('news', 'cta_label_de', 'VARCHAR(255) NULL');
 CALL newsletter_add_column('news', 'cta_url', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('news', 'pdf_url_en', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('news', 'pdf_url_de', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('news', 'pdf_filename_en', 'VARCHAR(255) NULL');
+CALL newsletter_add_column('news', 'pdf_filename_de', 'VARCHAR(255) NULL');
 
 CREATE TABLE IF NOT EXISTS news_videos (
   news_id BIGINT NOT NULL, video_order INT NOT NULL, video_url VARCHAR(2048),
@@ -80,7 +84,10 @@ CREATE TABLE IF NOT EXISTS newsletter_mailings (
   skipped_count INT NOT NULL DEFAULT 0, unknown_count INT NOT NULL DEFAULT 0, total_count INT NOT NULL DEFAULT 0
 );
 CALL newsletter_add_column('newsletter_mailings', 'publish_to_news', 'BIT NOT NULL DEFAULT b''1''');
-DROP PROCEDURE newsletter_add_column;
+CALL newsletter_add_column('newsletter_mailings', 'pdf_url_en', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('newsletter_mailings', 'pdf_url_de', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('newsletter_mailings', 'pdf_filename_en', 'VARCHAR(255) NULL');
+CALL newsletter_add_column('newsletter_mailings', 'pdf_filename_de', 'VARCHAR(255) NULL');
 CREATE TABLE IF NOT EXISTS newsletter_deliveries (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, mailing_id BIGINT, subscriber_id BIGINT,
   kind VARCHAR(20) NOT NULL, email VARCHAR(254), language VARCHAR(2), status VARCHAR(20) NOT NULL,
@@ -90,6 +97,9 @@ CREATE TABLE IF NOT EXISTS newsletter_deliveries (
   UNIQUE KEY newsletter_recipient (mailing_id, subscriber_id),
   INDEX newsletter_pending (status, next_attempt), INDEX newsletter_attempted (attempted_at)
 );
+CALL newsletter_add_column('newsletter_deliveries', 'test_pdf_url', 'VARCHAR(2048) NULL');
+CALL newsletter_add_column('newsletter_deliveries', 'test_pdf_filename', 'VARCHAR(255) NULL');
+DROP PROCEDURE newsletter_add_column;
 CREATE TABLE IF NOT EXISTS newsletter_attempts (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, delivery_id BIGINT, attempted_at DATETIME(6),
   INDEX newsletter_attempt_time (attempted_at)

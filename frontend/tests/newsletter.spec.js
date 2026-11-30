@@ -17,8 +17,9 @@ async function mocks(page, { available = true, admin = false, sent = false, audi
     if (request.method() === 'POST') posted.push({ path, data: request.headers()['content-type']?.includes('multipart/form-data') ? null : request.postDataJSON() })
     let data
     if (['/api/newsletter/subscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe'].includes(path) && request.method() === 'POST') data = 'Accepted'
-    if (path === '/api/admin/newsletter/preview') { const draft = request.postDataJSON(); data = { title: draft.language === 'de' ? draft.titleDe : draft.title, html: `<html><body><h1>${draft.language === 'de' ? draft.titleDe : draft.title}</h1></body></html>` } }
+    if (path === '/api/admin/newsletter/preview') { const draft = request.postDataJSON(); const pdfUrl = draft.language === 'de' ? (draft.pdfUrlDe || draft.pdfUrlEn || '') : (draft.pdfUrlEn || draft.pdfUrlDe || ''); const pdfFilename = draft.language === 'de' ? (draft.pdfFilenameDe || draft.pdfFilenameEn || '') : (draft.pdfFilenameEn || draft.pdfFilenameDe || ''); data = { title: draft.language === 'de' ? (draft.titleDe || draft.title) : (draft.title || draft.titleDe), html: `<html><body><h1>${draft.language === 'de' ? (draft.titleDe || draft.title) : (draft.title || draft.titleDe)}</h1>${pdfUrl ? `<a href="${pdfUrl}">Open / Download PDF</a>` : ''}</body></html>`, pdfUrl, pdfFilename } }
     if (path === '/api/admin/newsletter/images') data = ['/uploads/test-newsletter.png']
+    if (path === '/api/admin/newsletter/pdf') data = { url: '/uploads/file/dec-2026.pdf', filename: 'TWIIIINS-Dec-2026.pdf', size: 1024 }
     if (path === '/api/newsletter/status') data = { available }
     if (path === '/api/auth/me') {
       if (!admin) return route.fulfill({ status: 401, json: { success: false } })
@@ -778,4 +779,28 @@ test('administrator sees actionable configuration issues without secret values',
   await expect(issues).toContainText('SMTP 서버 주소를 설정하세요.')
   await expect(issues).toContainText('최소 32자')
   await expect(issues.getByRole('listitem')).toHaveCount(3)
+})
+
+test('administrator uploads PDF newsletter without body and visitors can preview or download it on /news', async ({ page }) => {
+  await mocks(page, { admin: true })
+  await page.route('**/uploads/file/dec-2026.pdf', route => route.fulfill({ contentType: 'application/pdf', body: Buffer.from('%PDF-1.4\n%%EOF\n') }))
+  await page.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('token', 'test-token') })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '뉴스레터 관리 메뉴' }).click()
+  const admin = page.locator('.newsletter-admin')
+  await admin.getByRole('button', { name: 'PDF 업로드', exact: true }).click()
+  await admin.getByLabel('영어 PDF 파일').setInputFiles({ name: 'TWIIIINS-Dec-2026.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') })
+  await expect(admin.getByRole('status')).toContainText('PDF를 업로드했습니다')
+  await expect(admin.getByLabel('영어 제목')).toHaveValue('TWIIIINS-Dec-2026')
+  await expect(admin.locator('.attachment-badge')).toContainText('TWIIIINS-Dec-2026.pdf')
+  await admin.getByRole('button', { name: '게시하기', exact: true }).click()
+  await expect(admin.getByRole('status')).toContainText('News에 게시했습니다')
+
+  await page.goto('/news')
+  const item = page.locator('.news-item', { hasText: 'TWIIIINS-Dec-2026' })
+  await expect(item).toContainText('PDF')
+  await item.locator('.news-preview').click()
+  await expect(item.locator('iframe.news-pdf-frame')).toHaveAttribute('src', '/uploads/file/dec-2026.pdf')
+  await expect(item.getByRole('link', { name: /Open PDF/ })).toHaveAttribute('href', '/uploads/file/dec-2026.pdf')
+  await expect(item.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('download', 'TWIIIINS-Dec-2026.pdf')
 })

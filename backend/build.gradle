@@ -58,6 +58,9 @@ dependencies {
 	
 	// Image processing (메모리 효율적인 이미지 리사이징)
 	implementation 'net.coobird:thumbnailator:0.4.20'
+
+	// PDF rendering (뉴스레터 PDF 본문 미리보기 이미지 변환)
+	implementation 'org.apache.pdfbox:pdfbox:3.0.3'
 	
 	// Test
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'

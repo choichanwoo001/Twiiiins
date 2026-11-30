@@ -69,11 +69,62 @@ public class FileUploadService {
         return uploadFileWithThumbnail(file, "image");
     }
     
+    private static final long MAX_NEWSLETTER_PDF_BYTES = 18L * 1024 * 1024;
+
     public FileUploadResponseDto uploadFile(@NonNull MultipartFile file) {
         log.info("파일 업로드 시작: 원본 파일명 = {}, 크기 = {} bytes, MIME 타입 = {}", 
                 file.getOriginalFilename(), file.getSize(), file.getContentType());
         validateFile(file, ALLOWED_FILE_TYPES, "이미지 파일 또는 PDF 파일만 업로드 가능합니다.");
         return uploadFile(file, "file");
+    }
+
+    public FileUploadResponseDto uploadNewsletterPdf(@NonNull MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new FileUploadException("PDF 파일이 비어있습니다.");
+        }
+        if (file.getSize() > MAX_NEWSLETTER_PDF_BYTES) {
+            throw new FileUploadException("뉴스레터 PDF는 이메일 첨부 한도(18MB) 이하만 업로드할 수 있습니다.");
+        }
+        String originalFilename = sanitizePdfFilename(file.getOriginalFilename());
+        String contentType = file.getContentType();
+        boolean pdfMime = "application/pdf".equalsIgnoreCase(contentType)
+                || "application/x-pdf".equalsIgnoreCase(contentType);
+        boolean pdfName = originalFilename.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
+        if (!pdfMime && !pdfName) {
+            throw new FileUploadException("PDF 파일만 업로드할 수 있습니다.");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (Exception e) {
+            throw new FileUploadException("PDF 파일을 읽지 못했습니다.", e);
+        }
+        if (bytes.length < 5
+                || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' || bytes[4] != '-') {
+            throw new FileUploadException("유효한 PDF 파일이 아닙니다.");
+        }
+        String storedName = UUID.randomUUID() + ".pdf";
+        String fileUrl = fileStorageService.uploadBytes(bytes, "file", storedName);
+        log.info("뉴스레터 PDF 업로드 완료: {} -> {} ({} bytes)", originalFilename, fileUrl, bytes.length);
+        return new FileUploadResponseDto(
+                fileUrl,
+                null,
+                storedName,
+                originalFilename,
+                (long) bytes.length,
+                "application/pdf"
+        );
+    }
+
+    private String sanitizePdfFilename(String raw) {
+        String name = raw == null ? "" : raw.replace("\\", "/");
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[\\p{Cntrl}\"]", "").strip();
+        if (name.isBlank()) return "newsletter.pdf";
+        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) name = name + ".pdf";
+        if (name.length() > 200) name = name.substring(0, 196) + ".pdf";
+        return name;
     }
 
     public Map<String, Object> uploadImages(MultipartFile[] files) {

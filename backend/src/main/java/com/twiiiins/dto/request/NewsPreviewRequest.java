@@ -10,6 +10,10 @@ public class NewsPreviewRequest {
     @Size(max = 255) private String titleDe;
     @Size(max = 100000) private String bodyEn;
     @Size(max = 100000) private String bodyDe;
+    @Size(max = 2048) private String pdfUrlEn;
+    @Size(max = 2048) private String pdfUrlDe;
+    @Size(max = 255) private String pdfFilenameEn;
+    @Size(max = 255) private String pdfFilenameDe;
     @Size(max = 255) private String eventWhenEn;
     @Size(max = 255) private String eventWhenDe;
     @Size(max = 255) private String eventLocationEn;
@@ -25,6 +29,10 @@ public class NewsPreviewRequest {
         item.setTitleDe(titleDe);
         item.setBodyEn(bodyEn);
         item.setBodyDe(bodyDe);
+        item.setPdfUrlEn(pdfUrlEn);
+        item.setPdfUrlDe(pdfUrlDe);
+        item.setPdfFilenameEn(pdfFilenameEn);
+        item.setPdfFilenameDe(pdfFilenameDe);
         item.setEventWhenEn(eventWhenEn);
         item.setEventWhenDe(eventWhenDe);
         item.setEventLocationEn(eventLocationEn);

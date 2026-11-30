@@ -23,7 +23,7 @@ public class NewsService {
     private final NewsPublication publication;
     public NewsDto localize(NewsDto dto, String language) {
         SubscriptionService.language(language);
-        String selected = content.languageFor(dto.getTitle(), dto.getBodyEn(), dto.getTitleDe(), dto.getBodyDe(), language);
+        String selected = content.languageFor(dto.getTitle(), dto.getBodyEn(), dto.getPdfUrlEn(), dto.getTitleDe(), dto.getBodyDe(), dto.getPdfUrlDe(), language);
         if ("de".equals(selected) && present(dto.getTitleDe())) dto.useLocalizedTitle(dto.getTitleDe());
         String body = "de".equals(selected) ? dto.getBodyDe() : dto.getBodyEn();
         dto.setBody(body == null || body.isBlank() ? "<p>" + content.escape(dto.getDescription()) + "</p>" : body);
@@ -76,6 +76,22 @@ public class NewsService {
         if (news.getTitleDe() != null) news.setTitleDe(news.getTitleDe().replaceAll("[\\p{Cntrl}]", "").strip());
         news.setBodyEn(content.clean(news.getBodyEn()));
         news.setBodyDe(content.clean(news.getBodyDe()));
+        if (present(news.getPdfUrlEn())) {
+            news.setPdfUrlEn(news.getPdfUrlEn().strip());
+            validateImage(news.getPdfUrlEn(), true);
+        } else {
+            news.setPdfUrlEn(null);
+            news.setPdfFilenameEn(null);
+        }
+        if (present(news.getPdfUrlDe())) {
+            news.setPdfUrlDe(news.getPdfUrlDe().strip());
+            validateImage(news.getPdfUrlDe(), true);
+        } else {
+            news.setPdfUrlDe(null);
+            news.setPdfFilenameDe(null);
+        }
+        if (news.getPdfFilenameEn() != null) news.setPdfFilenameEn(news.getPdfFilenameEn().replaceAll("[\\p{Cntrl}\"]", "").strip());
+        if (news.getPdfFilenameDe() != null) news.setPdfFilenameDe(news.getPdfFilenameDe().replaceAll("[\\p{Cntrl}\"]", "").strip());
         if (news.getImageUrls().size() > 50 || news.getVideoUrls().size() > 20) throw new IllegalArgumentException("Too many images or video links.");
         if (news.getCtaUrl() != null && !news.getCtaUrl().isBlank()) content.buttonUrl(news.getCtaUrl());
         for (String url : news.getVideoUrls()) content.url(url, settings.getPublicUrl());
