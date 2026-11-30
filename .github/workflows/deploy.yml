@@ -212,8 +212,10 @@ jobs:
             mkdir -p "$TARGET_DIR/aws/nginx"
             mkdir -p "$TARGET_DIR/scripts"
             mkdir -p "$TARGET_DIR/uploads"
+            mkdir -p "$TARGET_DIR/private_backups"
             mkdir -p "$TARGET_DIR/db_data"
             chmod 777 "$TARGET_DIR/uploads" 2>/dev/null || true
+            chmod 777 "$TARGET_DIR/private_backups" 2>/dev/null || true
           ENDSSH
 
           echo "=== Log in to GHCR on remote host ==="
@@ -258,9 +260,10 @@ jobs:
             backup_file="backups/pre-newsletter-$(date -u +%Y%m%dT%H%M%SZ).sql"
             docker compose exec -T --interactive=false db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction --no-tablespaces "$MYSQL_DATABASE"' > "$backup_file"
             test -s "$backup_file"
-            echo "=== Migrate newsletter schema ==="
+            echo "=== Migrate database schemas ==="
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-newsletter.sql
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-translations.sql
+            docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-booking.sql
             echo "=== Restart services ==="
             docker compose up -d backend
             docker compose up -d --force-recreate nginx
