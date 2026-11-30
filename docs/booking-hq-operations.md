@@ -24,15 +24,11 @@
 
 ## 4. OCI 일일 자동 MySQL 백업 (매일 04:00 KST / 19:00 UTC)
 
-- `scripts/twiiiins-db-backup.sh`가 저장소에서 관리되며, `.github/workflows/deploy.yml` 실행 시 OCI 서버에 자동 배포·권한 설정(`chmod 700`)·사용자 crontab 등록 및 1회 시험 백업 검증(`gzip -t`)까지 자동 수행된다.
+- `scripts/twiiiins-db-backup.sh`가 저장소에서 관리되며, `.github/workflows/deploy.yml` 배포 시 OCI 서버에 자동 배치 및 1회 시험 백업 검증(`gzip -t`)이 수행된다.
+- **일일 스케줄**: GitHub Actions [`.github/workflows/daily-db-backup.yml`](../.github/workflows/daily-db-backup.yml)이 매일 `04:00 KST` (`0 19 * * *` UTC)에 OCI 서버에서 백업 스크립트를 실행하며, 실패 시 GitHub 알림이 발송된다. (Actions 탭에서 `workflow_dispatch`로 수동 즉시 백업도 가능)
 - **저장 경로** (`chmod 700`, 파일 `chmod 600`):
   - 일일 백업(14일 보존): `$HOME/twiiiins/backups/daily/twiiiins-YYYYMMDD-HHMMSS.sql.gz`
   - 월간 백업(매월 1일, 180일 보존): `$HOME/twiiiins/backups/monthly/twiiiins-YYYYMMDD-HHMMSS.sql.gz`
-  - 실행 로그: `$HOME/twiiiins/backups/backup.log`
-- **등록된 Crontab** (`04:00 KST = 19:00 UTC`):
-  ```cron
-  0 19 * * * /bin/bash $HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh >> $HOME/twiiiins/backups/backup.log 2>&1
-  ```
 - **수동 실행 및 확인**:
   ```bash
   /bin/bash ~/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh
