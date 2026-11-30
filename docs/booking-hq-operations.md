@@ -22,57 +22,27 @@
 - `frontend/public/robots.txt`: `/team/`, `/api/booking/`, `/admin` 크롤링 차단.
 - `docker-compose.yml`: `./private_backups:/app/private_backups`는 **`backend` 컨테이너에만** 마운트한다(`nginx`에 절대 마운트 금지).
 
-## 4. OCI 일일 자동 MySQL 백업 (매일 04:00 KST)
+## 4. OCI 일일 자동 MySQL 백업 (매일 04:00 KST / 19:00 UTC)
 
-### 디렉터리 권한 설정
-```bash
-sudo mkdir -p /var/backups/twiiiins/daily /var/backups/twiiiins/monthly
-sudo chmod 700 /var/backups/twiiiins /var/backups/twiiiins/daily /var/backups/twiiiins/monthly
-```
-
-### 백업 스크립트 (`/usr/local/bin/twiiiins-db-backup.sh`, `chmod 700`)
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-
-BACKUP_ROOT="/var/backups/twiiiins"
-STAMP="$(TZ=Asia/Seoul date +%Y%m%d-%H%M%S)"
-DAY_OF_MONTH="$(TZ=Asia/Seoul date +%d)"
-OUT_FILE="${BACKUP_ROOT}/daily/twiiiins-${STAMP}.sql.gz"
-
-source /opt/twiiiins/.env
-
-docker exec twiiiins-db mysqldump \
-  --single-transaction \
-  --routines \
-  --triggers \
-  --hex-blob \
-  -u user -p"${DB_PASSWORD}" twiiiins \
-  | gzip -9 > "${OUT_FILE}"
-
-chmod 600 "${OUT_FILE}"
-
-# 매월 1일은 월간 보관본으로 복사 (6개월 보존)
-if [ "${DAY_OF_MONTH}" = "01" ]; then
-  cp "${OUT_FILE}" "${BACKUP_ROOT}/monthly/twiiiins-${STAMP}.sql.gz"
-  chmod 600 "${BACKUP_ROOT}/monthly/twiiiins-${STAMP}.sql.gz"
-fi
-
-# 보존 정책: 일일 14일, 월간 180일
-find "${BACKUP_ROOT}/daily" -type f -name '*.sql.gz' -mtime +14 -delete
-find "${BACKUP_ROOT}/monthly" -type f -name '*.sql.gz' -mtime +180 -delete
-```
-
-### Crontab 등록 (KST 04:00 = UTC 19:00)
-```cron
-CRON_TZ=Asia/Seoul
-0 4 * * * /usr/local/bin/twiiiins-db-backup.sh >> /var/log/twiiiins-backup.log 2>&1
-```
+- `scripts/twiiiins-db-backup.sh`가 저장소에서 관리되며, `.github/workflows/deploy.yml` 실행 시 OCI 서버에 자동 배포·권한 설정(`chmod 700`)·사용자 crontab 등록 및 1회 시험 백업 검증(`gzip -t`)까지 자동 수행된다.
+- **저장 경로** (`chmod 700`, 파일 `chmod 600`):
+  - 일일 백업(14일 보존): `$HOME/twiiiins/backups/daily/twiiiins-YYYYMMDD-HHMMSS.sql.gz`
+  - 월간 백업(매월 1일, 180일 보존): `$HOME/twiiiins/backups/monthly/twiiiins-YYYYMMDD-HHMMSS.sql.gz`
+  - 실행 로그: `$HOME/twiiiins/backups/backup.log`
+- **등록된 Crontab** (`04:00 KST = 19:00 UTC`):
+  ```cron
+  0 19 * * * /bin/bash $HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh >> $HOME/twiiiins/backups/backup.log 2>&1
+  ```
+- **수동 실행 및 확인**:
+  ```bash
+  /bin/bash ~/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh
+  ls -lh ~/twiiiins/backups/daily
+  ```
 
 ## 5. 복구 리허설 절차
 1. 격리 테스트 DB에 최신 `.sql.gz` 복원:
    ```bash
-   gunzip -c /var/backups/twiiiins/daily/twiiiins-YYYYMMDD-040000.sql.gz \
+   gunzip -c ~/twiiiins/backups/daily/twiiiins-YYYYMMDD-040000.sql.gz \
      | docker exec -i twiiiins-db-rehearsal mysql -u root -p"${REHEARSAL_PW}" twiiiins_rehearsal
    ```
 2. `users`, `concerts`, `contacts`, `booking_days`, `booking_concerts`, `booking_tour_windows`, `booking_wishes`, `booking_festival_leads`, `booking_venues`, `booking_contacts`, `booking_audit_logs` 테이블 행 수와 최신 `occurred_at`을 확인한다.
