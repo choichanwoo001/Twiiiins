@@ -64,8 +64,10 @@ services:
       - FILE_UPLOAD_DIR=${FILE_UPLOAD_DIR}
       - FILE_BASE_URL=${FILE_BASE_URL:-/uploads}
       - UPLOAD_MAX_SIZE=${UPLOAD_MAX_SIZE}
+      - APP_BOOKING_BACKUP_DIR=/app/private_backups
     volumes:
       - ./uploads:/app/uploads
+      - ./private_backups:/app/private_backups
     depends_on:
       - db
     networks:

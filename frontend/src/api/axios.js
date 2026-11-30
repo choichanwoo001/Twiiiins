@@ -145,8 +145,8 @@ apiClient.interceptors.response.use(
         localStorage.removeItem('token')
         localStorage.removeItem('user')
         appStore.logout()
-        // 관리자 페이지에서만 로그인 페이지로 리다이렉트
-        if (window.location.pathname.startsWith('/admin')) {
+        // 관리자/팀 페이지에서만 로그인 페이지로 리다이렉트
+        if (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/team/')) {
           window.location.href = '/login'
         }
         // 일반 페이지에서는 에러 메시지만 표시 (페이지 접근은 허용)

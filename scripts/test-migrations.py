@@ -21,11 +21,17 @@ def main():
         sql("""CREATE TABLE news (id BIGINT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL,
              title VARCHAR(255) NOT NULL, description VARCHAR(1000), display_order INT);
              CREATE TABLE news_images (news_id BIGINT NOT NULL, image_url VARCHAR(2048));
+             CREATE TABLE users (id BIGINT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(255) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL);
+             CREATE TABLE admin_sessions (token_hash VARCHAR(255) PRIMARY KEY, username VARCHAR(255) NOT NULL, expires_at TIMESTAMP NOT NULL);
+             INSERT INTO users (username, password) VALUES ('chanwoo', '$2a$10$legacyhash');
              INSERT INTO news VALUES (101,'2026-10-31','Legacy Grüße','Hello <world> & friends',0);
              INSERT INTO news_images VALUES (101,'/uploads/b.png'),(101,'/uploads/a.png');""")
         for _ in range(2):
-            for name in ['migrate-newsletter.sql', 'migrate-translations.sql']:
+            for name in ['migrate-newsletter.sql', 'migrate-translations.sql', 'migrate-booking.sql']:
                 sql((ROOT / 'scripts' / name).read_text(encoding='utf-8'))
+            assert sql("SELECT role FROM users WHERE username='chanwoo'") == 'SUPER_ADMIN'
+            assert sql("SELECT active + 0 FROM users WHERE username='chanwoo'") == '1'
+            assert sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'booking_%'") == '8'
             assert sql('SELECT title FROM news WHERE id=101') == 'Legacy Grüße'
             assert sql('SELECT source FROM news WHERE id=101') == 'NEWS'
             assert sql('SELECT body_en FROM news WHERE id=101') == '<p>Hello &lt;world&gt; &amp; friends</p>'

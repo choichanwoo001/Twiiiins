@@ -1,0 +1,189 @@
+<template>
+  <div>
+    <div class="bhq-page-head">
+      <div>
+        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <h1>{{ bt('venuesTitle') }}</h1>
+        <p>{{ bt('venuesSubtitle') }}</p>
+      </div>
+      <div class="bhq-head-actions">
+        <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate" data-testid="add-venue-btn">
+          + {{ bt('addVenue') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="bhq-filterbar">
+      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+    </div>
+
+    <div class="bhq-table-wrap">
+      <table class="bhq-table">
+        <thead>
+          <tr>
+            <th>{{ bt('yearLabel') }}</th>
+            <th>{{ bt('name') }}</th>
+            <th>{{ bt('concertCity') }}</th>
+            <th>{{ bt('previousDate') }}</th>
+            <th>{{ bt('windowLabel') }}</th>
+            <th>{{ bt('outreach') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="filtered.length === 0">
+            <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
+          </tr>
+          <tr v-for="v in filtered" :key="v.id">
+            <td :data-label="bt('yearLabel')">{{ v.yearLabel || '—' }}</td>
+            <td :data-label="bt('name')"><strong>{{ v.name }}</strong></td>
+            <td :data-label="bt('concertCity')">{{ v.city || '—' }}</td>
+            <td :data-label="bt('previousDate')">{{ v.previousDate || '—' }}</td>
+            <td :data-label="bt('windowLabel')">{{ v.windowLabel || '—' }}</td>
+            <td :data-label="bt('outreach')">{{ v.outreach || '—' }}</td>
+            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(v)">{{ bt('edit') }}</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="modalOpen = false">
+      <div class="bhq-modal" role="dialog" aria-modal="true">
+        <div class="bhq-modal-head">
+          <h2>{{ editingId ? bt('edit') : bt('addVenue') }}</h2>
+          <button type="button" class="bhq-btn bhq-btn-sm" @click="modalOpen = false">{{ bt('close') }}</button>
+        </div>
+        <form @submit.prevent="save">
+          <div class="bhq-modal-body">
+            <ConflictBanner :visible="Boolean(conflictLatest)" @load-latest="applyConflict" @cancel-edit="modalOpen = false" />
+            <div class="bhq-field-grid">
+              <div class="bhq-field">
+                <label>{{ bt('yearLabel') }}</label>
+                <input v-model="form.yearLabel" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field">
+                <label>{{ bt('concertCity') }}</label>
+                <input v-model="form.city" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field span-2">
+                <label>{{ bt('name') }}</label>
+                <input v-model="form.name" type="text" class="bhq-input" required />
+              </div>
+              <div class="bhq-field">
+                <label>{{ bt('previousDate') }}</label>
+                <input v-model="form.previousDate" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field">
+                <label>{{ bt('windowLabel') }}</label>
+                <input v-model="form.windowLabel" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field span-2">
+                <label>{{ bt('source') }}</label>
+                <input v-model="form.source" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field span-2">
+                <label>{{ bt('outreach') }}</label>
+                <textarea v-model="form.outreach" rows="3" class="bhq-textarea"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="bhq-modal-foot">
+            <div>
+              <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" @click="removeItem">{{ bt('delete') }}</button>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="bhq-btn" @click="modalOpen = false">{{ bt('cancel') }}</button>
+              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving">{{ bt('save') }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import apiClient from '../../api/axios'
+import { bt } from '../i18n'
+import { useBookingStore } from '../useBookingStore'
+import ConflictBanner from '../components/ConflictBanner.vue'
+
+const bookingStore = useBookingStore()
+const items = ref([])
+const search = ref('')
+const modalOpen = ref(false)
+const editingId = ref(null)
+const saving = ref(false)
+const conflictLatest = ref(null)
+const form = ref({})
+
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  if (!q) return items.value
+  return items.value.filter((v) =>
+    [v.yearLabel, v.name, v.city, v.previousDate, v.windowLabel, v.outreach, v.source].some((x) => String(x || '').toLowerCase().includes(q))
+  )
+})
+
+async function load() {
+  try {
+    const res = await apiClient.get('/booking/venues', { handleErrorLocally: true })
+    items.value = res.data?.data || []
+  } catch {
+    items.value = []
+  }
+}
+
+function openCreate() {
+  editingId.value = null
+  conflictLatest.value = null
+  form.value = { yearLabel: '', name: '', city: '', previousDate: '', windowLabel: '', outreach: '', source: '', version: null }
+  modalOpen.value = true
+}
+
+function openEdit(v) {
+  editingId.value = v.id
+  conflictLatest.value = null
+  form.value = { ...v }
+  modalOpen.value = true
+}
+
+function applyConflict() {
+  if (!conflictLatest.value) return
+  form.value = { ...conflictLatest.value }
+  conflictLatest.value = null
+}
+
+async function save() {
+  saving.value = true
+  conflictLatest.value = null
+  try {
+    if (editingId.value) await apiClient.put(`/booking/venues/${editingId.value}`, form.value, { handleErrorLocally: true })
+    else await apiClient.post('/booking/venues', form.value, { handleErrorLocally: true })
+    await load()
+    bookingStore.showToast('Saved')
+    modalOpen.value = false
+  } catch (err) {
+    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
+    else bookingStore.showToast(err.response?.data?.error?.message || 'Save failed')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeItem() {
+  saving.value = true
+  try {
+    await apiClient.delete(`/booking/venues/${editingId.value}`, { params: { version: form.value.version }, handleErrorLocally: true })
+    await load()
+    modalOpen.value = false
+  } catch (err) {
+    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(load)
+</script>
