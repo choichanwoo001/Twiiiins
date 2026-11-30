@@ -34,6 +34,8 @@ public class InitialDataConfig {
                 User defaultUser = new User();
                 defaultUser.setUsername(defaultUsername);
                 defaultUser.setPassword(hashedPassword);
+                defaultUser.setRole(com.twiiiins.entity.UserRole.SUPER_ADMIN);
+                defaultUser.setActive(true);
                 
                 userRepository.save(defaultUser);
                 // 보안: 비밀번호는 로그에 출력하지 않음

@@ -1,11 +1,13 @@
 package com.twiiiins.exception;
 
 import com.twiiiins.dto.ApiResponse;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -98,6 +100,30 @@ public class GlobalExceptionHandler {
                 ex.getMessage(), requestPath, method);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.badRequest(ex.getMessage()));
+    }
+
+    @ExceptionHandler(com.twiiiins.booking.BookingVersionConflictException.class)
+    public ResponseEntity<ApiResponse<Object>> handleBookingVersionConflict(com.twiiiins.booking.BookingVersionConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.builder()
+                        .success(false)
+                        .data(ex.getLatest())
+                        .error(ApiResponse.ErrorInfo.builder()
+                                .code("VERSION_CONFLICT")
+                                .message(ex.getMessage())
+                                .build())
+                        .timestamp(java.time.LocalDateTime.now())
+                        .build());
+    }
+
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
+    public ResponseEntity<ApiResponse<Object>> handleOptimisticLock(Exception ex, WebRequest request, HttpServletRequest httpRequest) {
+        String requestPath = extractRequestPath(request);
+        String method = httpRequest != null ? httpRequest.getMethod() : "UNKNOWN";
+        log.warn("[낙관적 락 충돌] 동시 수정 충돌 - 메시지: {}, 요청 경로: {}, 메서드: {}",
+                ex.getMessage(), requestPath, method);
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error("VERSION_CONFLICT", "다른 곳에서 먼저 수정되었습니다. 최신 내용을 불러온 뒤 다시 시도해주세요."));
     }
 
     // 데이터베이스 관련 예외 처리

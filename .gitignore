@@ -39,6 +39,8 @@ coverage/
 frontend/reports/
 frontend/.stryker-tmp/
 backups/
+private_backups/
+seed-data.json
 
 # OS
 # Local development database and process logs
