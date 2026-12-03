@@ -69,6 +69,10 @@ public class NewsletterContent {
         boolean hasPdf = pdfUrl != null && !pdfUrl.isBlank();
         return title != null && !title.isBlank() && (hasBody || hasPdf);
     }
+    boolean completeLanguage(News news, String language) {
+        return "de".equals(language) ? completeLanguage(news.getTitleDe(), news.getBodyDe(), news.getPdfUrlDe())
+            : completeLanguage(news.getTitle(), news.getBodyEn(), news.getPdfUrlEn());
+    }
     public String languageFor(String title, String body, String titleDe, String bodyDe, String requested) {
         return languageFor(title, body, null, titleDe, bodyDe, null, requested);
     }
@@ -107,17 +111,20 @@ public class NewsletterContent {
         catch (IllegalArgumentException e) { return path; }
     }
     public String render(News news, String language, String base) {
+        return render(news, language, base, true);
+    }
+    String render(News news, String language, String base, boolean useFallback) {
         SubscriptionService.language(language);
-        String selected = languageFor(news, language);
+        String selected = useFallback ? languageFor(news, language) : language;
         boolean de = "de".equals(selected);
-        String title = title(news, language);
-        String when = de ? first(news.getEventWhenDe(), news.getEventWhenEn()) : first(news.getEventWhenEn(), news.getEventWhenDe());
-        String location = de ? first(news.getEventLocationDe(), news.getEventLocationEn()) : first(news.getEventLocationEn(), news.getEventLocationDe());
-        String label = de ? first(news.getCtaLabelDe(), news.getCtaLabelEn()) : first(news.getCtaLabelEn(), news.getCtaLabelDe());
+        String title = useFallback ? title(news, language) : safe(de ? news.getTitleDe() : news.getTitle());
+        String when = first(de ? news.getEventWhenDe() : news.getEventWhenEn(), useFallback ? (de ? news.getEventWhenEn() : news.getEventWhenDe()) : null);
+        String location = first(de ? news.getEventLocationDe() : news.getEventLocationEn(), useFallback ? (de ? news.getEventLocationEn() : news.getEventLocationDe()) : null);
+        String label = first(de ? news.getCtaLabelDe() : news.getCtaLabelEn(), useFallback ? (de ? news.getCtaLabelEn() : news.getCtaLabelDe()) : null);
         var body = Jsoup.parseBodyFragment(clean(de ? news.getBodyDe() : news.getBodyEn()));
         body.select("a").attr("style", "color:" + INK + ";text-decoration:underline;");
-        String pdf = pdfUrl(news, language);
-        String pdfName = pdfFilename(news, language);
+        String pdf = useFallback ? pdfUrl(news, language) : safe(de ? news.getPdfUrlDe() : news.getPdfUrlEn());
+        String pdfName = useFallback ? pdfFilename(news, language) : safe(de ? news.getPdfFilenameDe() : news.getPdfFilenameEn());
         String renderedBody = body.body().html();
         if (!pdf.isBlank() && text(renderedBody).replace('\u00a0', ' ').isBlank()) {
             renderedBody = "<p>" + (de

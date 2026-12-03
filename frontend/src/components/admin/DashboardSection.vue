@@ -19,7 +19,7 @@
       <section class="metric-card">
         <h2>최근 뉴스레터 발송</h2>
         <template v-if="latest">
-          <p class="metric-title">{{ latest.titleEn || latest.titleDe }}</p>
+          <p class="metric-title">{{ latest.audienceLanguage === 'de' ? latest.titleDe : (latest.titleEn || latest.titleDe) }}</p>
           <p>{{ formatDate(latest.createdAt) }} · 대상 {{ latest.totalCount }}명</p>
           <dl v-if="deliverySummary" class="delivery-summary">
             <div><dt>SMTP 접수</dt><dd>{{ deliverySummary.accepted }}건</dd></div>

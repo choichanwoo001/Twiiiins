@@ -1,14 +1,26 @@
 package com.twiiiins.newsletter;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 
-@Entity @Table(name = "newsletter_mailings") @Getter @Setter
+@Entity @Table(name = "newsletter_mailings", uniqueConstraints =
+    @UniqueConstraint(name = "newsletter_mailing_scope", columnNames = {"news_id", "audience_language"})) @Getter @Setter
 public class Mailing {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @Column(nullable = false, unique = true) private Long newsId;
+    @Column(nullable = false) private Long newsId;
+    @Column(name = "audience_language", nullable = false, length = 3)
+    @org.hibernate.annotations.ColumnDefault("'all'")
+    private String audienceLanguage = "all";
+    @JsonIgnore
+    @ElementCollection
+    @CollectionTable(name = "newsletter_mailing_mailboxes", joinColumns = @JoinColumn(name = "mailing_id"))
+    @Column(name = "mailbox_hash", nullable = false, length = 64)
+    private Set<String> mailboxHashes = new HashSet<>();
     @Column(nullable = false)
     @org.hibernate.annotations.ColumnDefault("true")
     private boolean publishToNews = true;

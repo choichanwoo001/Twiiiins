@@ -446,7 +446,7 @@ class NewsletterIntegrationTest {
             .content(json.writeValueAsString(Map.of("version", item.getVersion())))).andExpect(status().isConflict());
         mvc.perform(get("/api/media/news")).andExpect(jsonPath("$.data.length()").value(0));
         mvc.perform(get("/api/media/news/" + item.getId())).andExpect(status().isNotFound());
-        Mailing mailing = mailings.findByNewsId(item.getId()).orElseThrow();
+        Mailing mailing = mailings.findAllByNewsId(item.getId()).get(0);
         var queued = deliveries.findByMailingIdOrderByIdAsc(mailing.getId()).stream().map(Delivery::getId).toList();
         assertEquals(1, queued.size());
 
@@ -627,6 +627,49 @@ class NewsletterIntegrationTest {
         mvc.perform(post("/api/admin/news/" + item.getId() + "/send").contentType(MediaType.APPLICATION_JSON).content(request))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalCount").value(1));
         assertEquals("de", deliveries.findAll().get(0).getLanguage());
+    }
+
+    @Test void languageRoundsSkipPreviouslyRegisteredMailboxesEvenAfterDeliveryCleanup() {
+        Subscriber english = active("english.round@gmail.com", "en");
+        Subscriber german = active("german@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = draft();
+        var englishAudience = mailingService.audience(item.getId(), "en");
+        Mailing en = mailingService.send(item.getId(), item.getVersion(), false, "en", englishAudience);
+        assertEquals("en", en.getAudienceLanguage());
+        assertEquals(List.of(english.getId()), deliveries.findByMailingIdOrderByIdAsc(en.getId()).stream().map(Delivery::getSubscriberId).toList());
+        assertEquals(en.getId(), mailingService.send(item.getId(), item.getVersion(), false, "en", englishAudience).getId());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> mailingService.send(item.getId(), item.getVersion(), false));
+
+        deliveries.deleteAll();
+        Instant now = Instant.now().plusSeconds(60);
+        legacyGmail("eng.lishround@gmail.com", "de", "ACTIVE", now, null, now);
+        var germanAudience = mailingService.audience(item.getId(), "de");
+        assertEquals(1, germanAudience.de());
+        Mailing de = mailingService.send(item.getId(), item.getVersion(), false, "de", germanAudience);
+        assertEquals("de", de.getAudienceLanguage());
+        assertEquals(List.of(german.getId()), deliveries.findByMailingIdOrderByIdAsc(de.getId()).stream().map(Delivery::getSubscriberId).toList());
+        assertEquals(2, mailings.findAllByNewsId(item.getId()).size());
+    }
+
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void languageAudienceRequiresReconfirmationWhenAMailboxChangesWithoutChangingCounts() throws Exception {
+        Subscriber original = active("original@example.com", "en");
+        active("german@example.com", "de");
+        NewsDto item = draft();
+        String audienceJson = mvc.perform(get("/api/admin/newsletter/audience")
+                .param("newsId", item.getId().toString()).param("audienceLanguage", "en"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.en").value(1))
+            .andExpect(jsonPath("$.data.de").value(0)).andReturn().getResponse().getContentAsString();
+        subscriptions.exclude(original.getId());
+        active("replacement@example.com", "en");
+        String request = json.writeValueAsString(Map.of("version", item.getVersion(), "audienceLanguage", "en",
+            "expectedAudience", json.readTree(audienceJson).get("data")));
+        mvc.perform(post("/api/admin/news/" + item.getId() + "/send").contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isConflict());
+        assertEquals(0, mailings.count());
+        assertEquals("DRAFT", news.adminGet(item.getId()).getStatus());
     }
 
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
