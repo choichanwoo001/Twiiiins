@@ -9,7 +9,8 @@ async function openNewsMenu(page) {
 const news = { id: 42, date: '2026-10-07', title: 'English announcement', titleDe: 'Deutsche Neuigkeiten', bodyEn: '<p>Hello <strong>friends</strong></p>', bodyDe: '<p>Hallo <strong>Freunde</strong></p>', description: 'Legacy description', imageUrls: [], videoUrls: ['https://example.com/video'], status: 'DRAFT', source: 'NEWSLETTER', version: 0, displayOrder: 0 }
 async function mocks(page, { available = true, admin = false, sent = false, audience = { total: 2, en: 1, de: 1 } } = {}) {
   await page.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('twiiiins-cookie-preferences', JSON.stringify({ version: 1, media: false, savedAt: Date.now() })) })
-  let saved = { ...news }, posted = [], deleted = false, mailing = sent ? { id: 1, newsId: 42, titleEn: news.title, totalCount: 2 } : null
+  let saved = { ...news }, posted = [], deleted = false
+  const mailings = sent ? [{ id: 1, newsId: 42, titleEn: news.title, totalCount: 2 }] : []
   let manualNews = [{ id: 7, date: '2026-10-07', title: 'Regular News', description: 'Regular description', imageUrls: [], source: 'NEWS', status: 'PUBLISHED', version: 0 }]
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname
@@ -39,7 +40,7 @@ async function mocks(page, { available = true, admin = false, sent = false, audi
     }
     if (path === '/api/admin/news/42' && request.method() === 'PUT') { saved = { ...saved, ...request.postDataJSON(), version: saved.version + 1 }; data = saved }
     if (path === '/api/admin/news/42' && request.method() === 'DELETE') {
-      if (mailing) saved.archived = true
+      if (mailings.length) saved.archived = true
       else deleted = true
       data = 'Deleted or archived'
     }
@@ -47,15 +48,21 @@ async function mocks(page, { available = true, admin = false, sent = false, audi
     if (path === '/api/admin/news/42/preview') data = { title: saved.title, html: saved.bodyEn }
     if (path === '/api/admin/news/42/publish') { saved.status = 'PUBLISHED'; data = saved }
     if (path === '/api/admin/news/42/send') {
-      const publishToNews = request.postDataJSON().publishToNews !== false
+      const { publishToNews = true, audienceLanguage = 'all', expectedAudience } = request.postDataJSON()
       if (publishToNews) saved.status = 'PUBLISHED'
-      mailing = { id: 1, newsId: 42, titleEn: saved.title, totalCount: audience.total, publishToNews }
-      data = mailing
+      data = { id: mailings.length + 1, newsId: 42, titleEn: saved.title, titleDe: saved.titleDe,
+        totalCount: expectedAudience.total, publishToNews, audienceLanguage }
+      mailings.push(data)
     }
-    if (path === '/api/admin/newsletter/mailings') data = mailing ? [mailing] : []
+    if (path === '/api/admin/newsletter/mailings') data = mailings
     if (path === '/api/admin/newsletter/mailings/1/deliveries') data = []
     if (path === '/api/admin/newsletter/settings') data = { available, paused: false, perMinute: 10, dailyLimit: 300, dailyUsage: { used: 7, remaining: 293, resetsAt: '2026-11-16T00:00:00Z' }, testRecipients: ['admin@example.com'] }
-    if (path === '/api/admin/newsletter/audience') data = audience
+    if (path === '/api/admin/newsletter/audience') {
+      const target = new URL(request.url()).searchParams.get('audienceLanguage')
+      data = target === 'en' || target === 'de'
+        ? { total: audience[target], en: target === 'en' ? audience.en : 0, de: target === 'de' ? audience.de : 0 }
+        : audience
+    }
     if (path === '/api/admin/newsletter/subscribers') data = [
       { id: 1, email: 'one@example.com', language: 'en', status: 'ACTIVE', createdAt: '2026-10-07T03:00:00Z' },
       { id: 2, email: 'two@example.com', language: 'de', status: 'ACTIVE', createdAt: '2026-10-07T03:00:00Z' },
@@ -237,6 +244,36 @@ test('administrator edits both languages and confirms audience before sending', 
   expect(posted.filter(p => p.path.endsWith('/send'))).toHaveLength(1)
   expect(posted.find(p => p.path.endsWith('/send')).data.expectedAudience).toEqual(audience)
   await page.screenshot({ path: testInfo.outputPath('admin-newsletter.png'), fullPage: true })
+})
+
+test('administrator can queue each language once on the same newsletter', async ({ page }) => {
+  const posted = await mocks(page, { admin: true })
+  await page.addInitScript(() => { if (window === window.top) localStorage.setItem('token', 'test-token') })
+  await page.goto('/admin')
+  await page.getByRole('tab', { name: '뉴스레터 관리 메뉴' }).click()
+  const admin = page.locator('.newsletter-admin')
+  await admin.getByRole('button', { name: '수정', exact: true }).click()
+  const target = admin.getByLabel('발송 대상', { exact: true })
+  await expect(target).toHaveCount(0)
+  await admin.getByLabel('게시·발송 방식').selectOption('send-only')
+  await expect(target).toHaveValue('all')
+  await target.selectOption('en')
+  const send = admin.getByRole('button', { name: '발송하기', exact: true })
+  const confirm = page.locator('.dialog-footer').getByRole('button', { name: '확인', exact: true })
+  await send.click()
+  await expect(page.locator('.dialog-body')).toContainText('영어 구독자 1명')
+  await confirm.click()
+  await expect(target).toHaveValue('de')
+  await expect(target.locator('option')).toHaveText(['독일어 구독자만'])
+  await send.click()
+  await expect(page.locator('.dialog-body')).toContainText('독일어 구독자 1명')
+  await confirm.click()
+  await expect(send).toBeDisabled()
+  await expect(target).toHaveCount(0)
+  expect(posted.filter(p => p.path.endsWith('/send')).map(p => p.data.audienceLanguage)).toEqual(['en', 'de'])
+  await admin.getByRole('button', { name: '발송 기록', exact: true }).click()
+  await expect(admin.getByRole('cell', { name: '영어 구독자만' })).toBeVisible()
+  await expect(admin.getByRole('cell', { name: '독일어 구독자만' })).toBeVisible()
 })
 
 test('Media preserves the regular News form and links generated posts to Newsletter editing', async ({ page }, testInfo) => {

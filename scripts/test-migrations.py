@@ -41,7 +41,9 @@ def main():
             assert sql("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='content_translations' AND index_name='uq_translation_field' AND non_unique=0") == '3'
             assert sql("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='newsletter_deliveries' AND index_name='newsletter_recipient' AND non_unique=0") == '2'
         # Recreate the pre-change mailing schema with a queued legacy record.
-        sql("""ALTER TABLE newsletter_mailings DROP COLUMN publish_to_news;
+        sql("""ALTER TABLE newsletter_mailings DROP COLUMN publish_to_news,
+                 DROP INDEX newsletter_mailing_scope, DROP COLUMN audience_language,
+                 ADD UNIQUE KEY legacy_news_scope (news_id);
              INSERT INTO newsletter_mailings (news_id, title_en, title_de) VALUES (101, 'Legacy mailing', 'Legacy mailing');""")
         migration = (ROOT / 'scripts/migrate-newsletter.sql').read_text(encoding='utf-8')
         sql("""ALTER TABLE newsletter_subscribers DROP INDEX newsletter_email_key, DROP COLUMN email_key,
@@ -54,6 +56,7 @@ def main():
              ('f.an@example.com', 'en', 'ACTIVE', NOW(), NOW(), 'other-link');""")
         sql(migration)
         assert sql('SELECT publish_to_news + 0 FROM newsletter_mailings WHERE news_id=101') == '1'
+        assert sql('SELECT audience_language FROM newsletter_mailings WHERE news_id=101') == 'all'
         assert sql("SELECT email_key FROM newsletter_subscribers WHERE unsubscribe_version='solo-link'") == 'solo@gmail.com'
         assert sql("SELECT email_key FROM newsletter_subscribers WHERE unsubscribe_version='other-link'") == 'f.an@example.com'
         assert sql("SELECT COUNT(*) FROM newsletter_subscribers WHERE unsubscribe_version LIKE 'fan-link-%' AND email_key IS NULL") == '3'
@@ -61,12 +64,15 @@ def main():
         assert sql("SELECT COUNT(*) FROM newsletter_subscribers WHERE unsubscribe_version='fan-link-3' AND status='UNSUBSCRIBED' AND unsubscribed_at IS NULL") == '1'
         sql("UPDATE newsletter_subscribers SET unsubscribed_at='2026-11-15 01:02:03.123456' WHERE unsubscribe_version='fan-link-3'")
         sql("INSERT INTO newsletter_mailings (news_id, title_en, title_de, publish_to_news) VALUES (102, 'Email only', 'Email only', b'0');")
+        sql("""INSERT INTO newsletter_mailings (news_id, title_en, title_de, audience_language)
+             VALUES (103, 'English', 'Deutsch', 'en'), (103, 'English', 'Deutsch', 'de');""")
         # Administrator ordering, explicit source and email-only delivery must survive later migrations.
         sql("UPDATE news SET source='NEWS', title_de='Manuell'; UPDATE news_images SET image_order=9 WHERE image_url='/uploads/a.png';")
         sql(migration)
         assert sql('SELECT source FROM news WHERE id=101') == 'NEWS'
         assert sql("SELECT image_order FROM news_images WHERE image_url='/uploads/a.png'") == '9'
         assert sql('SELECT publish_to_news + 0 FROM newsletter_mailings WHERE news_id=102') == '0'
+        assert sql("SELECT GROUP_CONCAT(audience_language ORDER BY audience_language) FROM newsletter_mailings WHERE news_id=103") == 'de,en'
         assert sql("SELECT unsubscribed_at FROM newsletter_subscribers WHERE unsubscribe_version='fan-link-3'") == '2026-11-15 01:02:03.123456'
         assert sql("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='newsletter_subscribers' AND index_name='newsletter_email_key' AND non_unique=0") == '1'
         print('Legacy data, escaping, source classification and migration idempotency passed.')

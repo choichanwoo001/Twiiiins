@@ -42,8 +42,15 @@
                 <option value="send-only" :disabled="sendingUnavailable || form.status === 'PUBLISHED'">구독자에게만 발송</option>
               </select>
             </label>
+            <label v-if="publicationMode !== 'publish' && availableAudiences.length">
+              <span id="newsletter-audience-label">발송 대상</span>
+              <select v-model="audienceLanguage" aria-labelledby="newsletter-audience-label" :disabled="busy || confirmOpen || form.archived">
+                <option v-for="target in availableAudiences" :key="target" :value="target">{{ audienceLabels[target] }}</option>
+              </select>
+            </label>
             <button type="button" class="publication-button" :disabled="publicationDisabled" @click="executePublication">{{ publicationLabel }}</button>
           </div>
+          <p v-if="sentAudiences.length">발송 등록됨 · {{ sentAudiences.map(target => audienceLabels[target]).join(' · ') }}</p>
           <p>게시·발송에는 English 또는 Deutsch 중 한 언어의 제목과 본문(또는 PDF)이 필요합니다. 발송 등록 완료 후 메일별 진행 상황은 ‘발송 기록’에서 확인하세요.</p>
         </section>
       </form>
@@ -93,8 +100,8 @@
       <p v-if="settings.available && settings.dailyUsage" class="list-help">
         오늘 발송 시도 {{ settings.dailyUsage.used }}건 · 남은 시도 {{ settings.dailyUsage.remaining }}건 · {{ quotaReset(settings.dailyUsage.resetsAt) }} 초기화 (한국 시간)
       </p>
-      <div class="table-scroll"><table><thead><tr><th>제목</th><th>발송 방식</th><th>전체</th><th>기록</th></tr></thead><tbody><tr v-for="mailing in mailings" :key="mailing.id"><td>{{ mailing.titleEn }}</td><td>{{ mailing.publishToNews === false ? '구독자에게만 발송' : '뉴스 게시 및 발송' }}</td><td>{{ mailing.totalCount }}</td><td><button :disabled="busy" @click="run(async () => { selectedMailing = mailing; deliveryRows = await service.deliveries(mailing.id) })">결과 보기</button></td></tr></tbody></table></div>
-      <template v-if="selectedMailing"><h3>{{ selectedMailing.titleEn }}</h3><p v-for="(count, state) in deliveryCounts" :key="state">{{ statusLabel(state) }}: {{ count }}</p>
+      <div class="table-scroll"><table><thead><tr><th>제목</th><th>발송 방식</th><th>발송 대상</th><th>인원</th><th>기록</th></tr></thead><tbody><tr v-for="mailing in mailings" :key="mailing.id"><td>{{ mailingTitle(mailing) }}</td><td>{{ mailing.publishToNews === false ? '구독자에게만 발송' : '뉴스 게시 및 발송' }}</td><td>{{ audienceLabels[mailing.audienceLanguage || 'all'] }}</td><td>{{ mailing.totalCount }}</td><td><button :disabled="busy" @click="run(async () => { selectedMailing = mailing; deliveryRows = await service.deliveries(mailing.id) })">결과 보기</button></td></tr></tbody></table></div>
+      <template v-if="selectedMailing"><h3>{{ mailingTitle(selectedMailing) }}</h3><p v-for="(count, state) in deliveryCounts" :key="state">{{ statusLabel(state) }}: {{ count }}</p>
         <div class="table-scroll"><table><thead><tr><th>이메일</th><th>언어</th><th>상태</th><th>오류</th><th>작업</th></tr></thead><tbody><tr v-for="delivery in deliveryRows" :key="delivery.id"><td>{{ delivery.email }}</td><td>{{ delivery.language }}</td><td>{{ statusLabel(delivery.status) }}</td><td>{{ delivery.errorCode }}</td><td><button v-if="delivery.status === 'FAILED'" :disabled="busy" @click="ask('명확히 실패한 메일을 다시 보낼까요?', () => run(async () => { await service.retry(delivery.id); await refreshHistory() }, '재시도를 등록했습니다.'))">재시도</button><span v-if="delivery.status === 'UNKNOWN'">SMTP 기록 수동 확인 필요</span></td></tr></tbody></table></div>
       </template>
     </section>
@@ -139,12 +146,25 @@ function empty() { const today = new Date(); const date = [today.getFullYear(), 
 const form = ref(empty())
 const editorHeading = ref(null), savedHeading = ref(null)
 const publicationMode = ref('publish')
+const audienceLabels = { all: '전체 구독자', en: '영어 구독자만', de: '독일어 구독자만' }
+const requestedAudience = ref('all')
+const sentAudiences = computed(() => mailings.value.filter(mailing => mailing.newsId === form.value.id)
+  .map(mailing => mailing.audienceLanguage || 'all'))
+const availableAudiences = computed(() => {
+  if (!sentAudiences.value.length) return ['all', 'en', 'de']
+  if (sentAudiences.value.includes('all')) return []
+  return ['en', 'de'].filter(target => !sentAudiences.value.includes(target))
+})
+const audienceLanguage = computed({
+  get: () => availableAudiences.value.includes(requestedAudience.value) ? requestedAudience.value : availableAudiences.value[0],
+  set: target => { requestedAudience.value = target }
+})
 const publicationLabel = computed(() => ({
   publish: '게시하기',
   'publish-and-send': '게시하고 발송하기',
   'send-only': '발송하기'
 })[publicationMode.value])
-const sendingUnavailable = computed(() => !settings.value.available || settings.value.paused || !!mailingFor(form.value.id))
+const sendingUnavailable = computed(() => !settings.value.available || settings.value.paused || !availableAudiences.value.length)
 const publicationDisabled = computed(() => busy.value || confirmOpen.value || form.value.archived ||
   (publicationMode.value !== 'publish' && sendingUnavailable.value) ||
   (publicationMode.value === 'send-only' && form.value.status === 'PUBLISHED'))
@@ -164,8 +184,20 @@ const deliveryCounts = computed(() => {
 })
 const statusLabel = state => ({ ACCEPTED: 'SMTP 접수', WAITING: '대기', SENDING: '발송 중', FAILED: '실패', UNKNOWN: '확인 필요', SKIPPED: '발송 제외' }[state] || state)
 const mailingFor = id => mailings.value.find(m => m.newsId === id)
-function reset() { form.value = empty(); language.value = 'en'; publicationMode.value = 'publish' }
-function edit(item) { form.value = JSON.parse(JSON.stringify({ ...empty(), ...item, pdfUrlEn: item.pdfUrlEn || '', pdfUrlDe: item.pdfUrlDe || '', pdfFilenameEn: item.pdfFilenameEn || '', pdfFilenameDe: item.pdfFilenameDe || '', imageUrls: item.imageUrls || [], videoUrls: item.videoUrls || [] })); language.value = 'en'; publicationMode.value = 'publish' }
+const mailingTitle = mailing => mailing.audienceLanguage === 'de' ? mailing.titleDe : mailing.titleEn
+function resetPublication() {
+  language.value = 'en'
+  publicationMode.value = 'publish'
+  requestedAudience.value = 'all'
+}
+function reset() {
+  form.value = empty()
+  resetPublication()
+}
+function edit(item) {
+  form.value = JSON.parse(JSON.stringify({ ...empty(), ...item, pdfUrlEn: item.pdfUrlEn || '', pdfUrlDe: item.pdfUrlDe || '', pdfFilenameEn: item.pdfFilenameEn || '', pdfFilenameDe: item.pdfFilenameDe || '', imageUrls: item.imageUrls || [], videoUrls: item.videoUrls || [] }))
+  resetPublication()
+}
 function openSavedItem(item) {
   edit(item)
   editorHeading.value?.focus()
@@ -284,21 +316,29 @@ function executePublication() {
   else prepareSend(publicationMode.value === 'publish-and-send')
 }
 function prepareSend(publishToNews) {
+  const target = audienceLanguage.value
   run(async () => {
+    if (target !== 'all' && !completeNewsLanguages(form.value).includes(target)) {
+      language.value = target
+      throw new Error('선택한 언어의 제목과 본문(또는 PDF)을 함께 입력하세요.')
+    }
     validatePublication()
     await save()
     const { id, version } = form.value
     busyLabel.value = '발송 대상 확인 중…'
-    const audience = await service.audience()
+    const audience = await service.audience(id, target)
+    if (target !== 'all' && !audience.total) throw new Error('선택한 언어에 발송할 구독자가 없습니다.')
     const scope = publishToNews ? 'News에 게시하고' : 'News에 게시하지 않고'
+    const recipients = target === 'all' ? `영어 ${audience.en}명, 독일어 ${audience.de}명`
+      : `${target === 'en' ? '영어' : '독일어'} 구독자 ${audience.total}명`
     const result = publishToNews ? 'News에 게시하고 발송 대기열에 등록했습니다.' : '구독자 발송 대기열에 등록했습니다.'
-    ask(`${scope} 영어 ${audience.en}명, 독일어 ${audience.de}명에게 발송할까요? 대상은 총 ${audience.total}명입니다. 발송 등록 후에는 수정한 내용이 이메일에 반영되지 않습니다.`, () => run(async () => {
-      await service.send(id, version, publishToNews, audience)
+    ask(`${scope} ${recipients}에게 발송할까요? 대상은 총 ${audience.total}명입니다. 발송 등록 후에는 수정한 내용이 이메일에 반영되지 않습니다.`, () => run(async () => {
+      await service.send(id, version, publishToNews, audience, target)
       busyLabel.value = '발송 등록 결과 확인 중…'
       const [, history] = await Promise.all([refreshNews(), service.mailings()])
       mailings.value = history
       const saved = items.value.find(item => item.id === id)
-      const mailing = mailingFor(id)
+      const mailing = history.find(round => round.newsId === id && (round.audienceLanguage || 'all') === target)
       if (saved) form.value = saved
       if (!saved || saved.status !== (publishToNews ? 'PUBLISHED' : 'DRAFT') ||
         !mailing || (mailing.publishToNews !== false) !== publishToNews) {

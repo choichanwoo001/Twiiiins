@@ -9,7 +9,7 @@ export const newsletterService = {
   confirm: token => post('/newsletter/confirm', { token }),
   unsubscribe: token => post('/newsletter/unsubscribe', { token }),
   settings: () => get('/admin/newsletter/settings'),
-  audience: () => get('/admin/newsletter/audience'),
+  audience: (newsId, audienceLanguage) => get('/admin/newsletter/audience', { newsId, audienceLanguage }),
   news: () => get('/admin/news', { source: 'NEWSLETTER' }),
   save: async data => unwrapApiResponse(await (data.id ? api.put(`/admin/news/${data.id}`, data, { handleErrorLocally: true }) : api.post('/admin/news', data, { handleErrorLocally: true }))),
   remove: id => api.delete(`/admin/news/${id}`, { handleErrorLocally: true }),
@@ -24,7 +24,7 @@ export const newsletterService = {
     return unwrapApiResponse(await api.post('/admin/newsletter/pdf', data, { handleErrorLocally: true }))
   },
   publish: id => post(`/admin/news/${id}/publish`),
-  send: (id, version, publishToNews, expectedAudience) => post(`/admin/news/${id}/send`, { version, publishToNews, expectedAudience }),
+  send: (id, version, publishToNews, expectedAudience, audienceLanguage) => post(`/admin/news/${id}/send`, { version, publishToNews, expectedAudience, audienceLanguage }),
   previewDraft: async (data, language) => unwrapApiResponse(await api.post('/admin/newsletter/preview', { ...data, language }, { handleErrorLocally: true, timeout: 10000 })),
   preview: (id, language) => get(`/admin/news/${id}/preview`, { language }),
   test: (id, language, email) => post(`/admin/news/${id}/test`, { language, email }),

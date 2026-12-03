@@ -1,5 +1,5 @@
 -- MySQL 8. Run with the application stopped and after a database backup.
--- Additive and re-runnable; existing published News and image rows are preserved.
+-- Re-runnable; existing published News, mailings and image rows are preserved.
 CREATE TABLE IF NOT EXISTS news (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL, title VARCHAR(255) NOT NULL,
   description VARCHAR(1000), display_order INT
@@ -76,12 +76,44 @@ UPDATE newsletter_subscribers s JOIN newsletter_email_backfill b ON b.id = s.id
   SET s.email_key = b.email_key WHERE s.email_key IS NULL;
 DROP TEMPORARY TABLE newsletter_email_backfill;
 CREATE TABLE IF NOT EXISTS newsletter_mailings (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY, news_id BIGINT NOT NULL UNIQUE, created_at DATETIME(6),
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, news_id BIGINT NOT NULL, created_at DATETIME(6),
+  audience_language VARCHAR(3) NOT NULL DEFAULT 'all',
   title_en VARCHAR(255) NOT NULL, title_de VARCHAR(255) NOT NULL,
   html_en LONGTEXT, html_de LONGTEXT, images LONGTEXT,
   paused BIT NOT NULL DEFAULT b'0', pause_reason VARCHAR(255),
   accepted_count INT NOT NULL DEFAULT 0, failed_count INT NOT NULL DEFAULT 0,
-  skipped_count INT NOT NULL DEFAULT 0, unknown_count INT NOT NULL DEFAULT 0, total_count INT NOT NULL DEFAULT 0
+  skipped_count INT NOT NULL DEFAULT 0, unknown_count INT NOT NULL DEFAULT 0, total_count INT NOT NULL DEFAULT 0,
+  UNIQUE KEY newsletter_mailing_scope (news_id, audience_language)
+);
+CALL newsletter_add_column('newsletter_mailings', 'audience_language', 'VARCHAR(3) NOT NULL DEFAULT ''all''');
+DELIMITER $$
+DROP PROCEDURE IF EXISTS newsletter_upgrade_mailing_scope$$
+CREATE PROCEDURE newsletter_upgrade_mailing_scope()
+BEGIN
+  DECLARE old_indexes TEXT;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+      AND table_name = 'newsletter_mailings' AND index_name = 'newsletter_mailing_scope') THEN
+    ALTER TABLE newsletter_mailings ADD UNIQUE KEY newsletter_mailing_scope (news_id, audience_language);
+  END IF;
+  SELECT GROUP_CONCAT(CONCAT('DROP INDEX `', REPLACE(index_name, '`', '``'), '`') SEPARATOR ', ')
+    INTO old_indexes FROM (
+      SELECT index_name FROM information_schema.statistics WHERE table_schema = DATABASE()
+        AND table_name = 'newsletter_mailings' AND non_unique = 0 AND index_name <> 'PRIMARY'
+      GROUP BY index_name HAVING COUNT(*) = 1 AND MAX(column_name) = 'news_id'
+    ) AS legacy_indexes;
+  IF old_indexes IS NOT NULL THEN
+    SET @newsletter_ddl = CONCAT('ALTER TABLE newsletter_mailings ', old_indexes);
+    PREPARE newsletter_statement FROM @newsletter_ddl;
+    EXECUTE newsletter_statement;
+    DEALLOCATE PREPARE newsletter_statement;
+  END IF;
+END$$
+CALL newsletter_upgrade_mailing_scope()$$
+DROP PROCEDURE newsletter_upgrade_mailing_scope$$
+DELIMITER ;
+CREATE TABLE IF NOT EXISTS newsletter_mailing_mailboxes (
+  mailing_id BIGINT NOT NULL, mailbox_hash VARCHAR(64) NOT NULL,
+  PRIMARY KEY (mailing_id, mailbox_hash), FOREIGN KEY (mailing_id) REFERENCES newsletter_mailings(id)
 );
 CALL newsletter_add_column('newsletter_mailings', 'publish_to_news', 'BIT NOT NULL DEFAULT b''1''');
 CALL newsletter_add_column('newsletter_mailings', 'pdf_url_en', 'VARCHAR(2048) NULL');
