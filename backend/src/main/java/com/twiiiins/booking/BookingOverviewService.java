@@ -92,16 +92,55 @@ public class BookingOverviewService {
         }
 
         LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+        int currentYear = today.getYear();
+
+        long completedTwiiiinsCount = 0;
+        long completedTheatreCount = 0;
+        long currentYearShowsCount = 0;
+        long upcomingConfirmedCount = 0;
+        List<Map<String, Object>> needsReviewConcerts = new ArrayList<>();
+
+        for (BookingConcert c : concerts) {
+            if (c.isNeedsReview()) {
+                Map<String, Object> rev = new LinkedHashMap<>();
+                rev.put("id", c.getId());
+                rev.put("date", c.getDate().toString());
+                rev.put("title", c.getTitle());
+                rev.put("city", c.getCity() != null ? c.getCity() : "");
+                needsReviewConcerts.add(rev);
+                continue;
+            }
+            boolean isTheatre = "Theatre".equalsIgnoreCase(c.getKind());
+            if (!c.getDate().isAfter(today)) {
+                if (isTheatre) {
+                    completedTheatreCount++;
+                } else {
+                    completedTwiiiinsCount++;
+                    if (c.getDate().getYear() == currentYear) {
+                        currentYearShowsCount++;
+                    }
+                }
+            } else {
+                upcomingConfirmedCount++;
+            }
+        }
+
         List<BookingConcert> upcoming = concerts.stream()
-                .filter(c -> !c.getDate().isBefore(today))
+                .filter(c -> !c.getDate().isBefore(today) && !c.isNeedsReview())
                 .sorted(Comparator.comparing(BookingConcert::getDate))
                 .limit(6)
                 .toList();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("year", year);
+        result.put("currentYear", currentYear);
         result.put("totalConcerts", concerts.size());
+        result.put("completedTwiiiinsCount", completedTwiiiinsCount);
+        result.put("completedTheatreCount", completedTheatreCount);
+        result.put("currentYearShowsCount", currentYearShowsCount);
+        result.put("upcomingConfirmedCount", upcomingConfirmedCount);
         result.put("needsReviewCount", needsReviewCount);
+        result.put("needsReviewConcerts", needsReviewConcerts);
         result.put("tourWindowsCount", windows.size());
         result.put("openDays", openDays);
         result.put("fixedDays", fixedDays);
@@ -124,6 +163,24 @@ public class BookingOverviewService {
             privatePipeline.put("venuesCount", venueRepo.count());
             privatePipeline.put("contactsCount", contactRepo.count());
             result.put("privatePipeline", privatePipeline);
+
+            List<Map<String, Object>> topWishes = wishes.stream()
+                    .filter(w -> !w.isBooked())
+                    .sorted(Comparator
+                            .comparingInt((BookingWish w) -> "High".equalsIgnoreCase(w.getPriority()) ? 0 : "Medium".equalsIgnoreCase(w.getPriority()) ? 1 : 2)
+                            .thenComparing(BookingWish::getId))
+                    .limit(5)
+                    .map(w -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("id", w.getId());
+                        m.put("name", w.getName());
+                        m.put("city", w.getCity() != null ? w.getCity() : "");
+                        m.put("stage", w.getStage() != null ? w.getStage() : "Wishlist");
+                        m.put("priority", w.getPriority());
+                        return m;
+                    })
+                    .toList();
+            result.put("topWishes", topWishes);
         }
 
         return result;
