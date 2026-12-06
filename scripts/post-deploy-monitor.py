@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-DEFAULT_PATHS = ("/", "/health", "/api/news", "/api/concerts")
+DEFAULT_PATHS = ("/", "/health", "/api/media/news", "/api/concerts")
 
 
 def probe(url: str, timeout: float) -> tuple[bool, int | None, str]:
