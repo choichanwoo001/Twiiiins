@@ -249,10 +249,7 @@ jobs:
             if [ -n "$prev_be_image" ]; then
               docker tag "$prev_be_image" twiiiins-backend:prev 2>/dev/null || true
             fi
-            cat > "$TARGET_DIR/.rollback_state" <<EOF
-PREV_FRONTEND_RELEASE=$prev_fe
-PREV_BACKEND_IMAGE_TAG=$prev_be_tag
-EOF
+            printf 'PREV_FRONTEND_RELEASE=%s\nPREV_BACKEND_IMAGE_TAG=%s\n' "$prev_fe" "$prev_be_tag" > "$TARGET_DIR/.rollback_state"
             chmod 600 "$TARGET_DIR/.rollback_state"
           ENDSSH
 
