@@ -81,8 +81,12 @@ public class MusicService {
         log.info("[음악 수정] 시작 - ID: {}, 제목: {}", id, request.getTitle());
         Music music = musicRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Music not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), music.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Music changed. Reload before saving.");
+        }
         musicMapper.updateEntityFromUpdateRequest(request, music);
-        Music savedMusic = translations.capture(musicRepository.save(music));
+        Music savedMusic = translations.capture(musicRepository.saveAndFlush(music));
         log.info("[음악 수정] 완료 - ID: {}, 제목: {}", savedMusic.getId(), savedMusic.getTitle());
         return musicMapper.toDto(savedMusic);
     }

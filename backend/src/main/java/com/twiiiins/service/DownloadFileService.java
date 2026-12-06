@@ -52,10 +52,14 @@ public class DownloadFileService {
     public DownloadFileDto updateDownloadFile(@NonNull Long id, @NonNull DownloadFileUpdateRequest request) {
         DownloadFile downloadFile = downloadFileRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("DownloadFile not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), downloadFile.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "DownloadFile changed. Reload before saving.");
+        }
         
         downloadFileMapper.updateEntityFromUpdateRequest(request, downloadFile);
         
-        DownloadFile savedDownloadFile = translations.capture(downloadFileRepository.save(
+        DownloadFile savedDownloadFile = translations.capture(downloadFileRepository.saveAndFlush(
                 Objects.requireNonNull(downloadFile, "DownloadFile must not be null")));
         return downloadFileMapper.toDto(savedDownloadFile);
     }
