@@ -226,6 +226,9 @@ public class BookingBackupService {
             if (title == null) throw new IllegalArgumentException("history.title은 필수입니다.");
             c.setTitle(title);
             c.setCity(textOrNull(n, "city"));
+            c.setLocationCity(textOrNull(n, "locationCity"));
+            c.setCountry(textOrNull(n, "country"));
+            c.setShowType(textOrNull(n, "showType"));
             c.setKind(textOrDefault(n, "kind", "TWIIIINS"));
             c.setNotes(textOrNull(n, "notes"));
             c.setNeedsReview(n.path("needsReview").asBoolean(false));
@@ -371,6 +374,9 @@ public class BookingBackupService {
         m.put("endDate", c.getEndDate() != null ? c.getEndDate().toString() : "");
         m.put("title", c.getTitle());
         m.put("city", nullToEmpty(c.getCity()));
+        m.put("locationCity", nullToEmpty(c.getLocationCity()));
+        m.put("country", nullToEmpty(c.getCountry()));
+        m.put("showType", nullToEmpty(c.getShowType()));
         m.put("kind", c.getKind());
         m.put("notes", nullToEmpty(c.getNotes()));
         m.put("needsReview", c.isNeedsReview());

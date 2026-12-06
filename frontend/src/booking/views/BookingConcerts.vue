@@ -7,18 +7,30 @@
         <p>{{ bt('concertsSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
-        <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate" data-testid="add-concert-btn">
+        <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate()" data-testid="add-concert-btn">
           + {{ bt('addConcert') }}
         </button>
       </div>
     </div>
 
+    <!-- Show History Insights -->
+    <ShowInsightsPanel :concerts="items" />
+
+    <!-- Archive Metrics Strip -->
+    <div class="bhq-history-metrics">
+      <span><strong>{{ completedTwiiiinsCount }}</strong> {{ bt('recordedShowsMetric') }}</span>
+      <span><strong>{{ completedTheatreCount }}</strong> {{ bt('theatreShowsMetric') }}</span>
+    </div>
+
     <div class="bhq-filterbar">
       <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <select v-model="yearFilter" class="bhq-select" data-testid="concert-year-filter">
+        <option value="all">{{ bt('allYears') }}</option>
+        <option v-for="y in availableYears" :key="y" :value="y">{{ y }}</option>
+      </select>
       <select v-model="kindFilter" class="bhq-select">
         <option value="">{{ bt('all') }} ({{ bt('concertKind') }})</option>
-        <option value="TWIIIINS">TWIIIINS</option>
-        <option value="Theatre">Theatre</option>
+        <option v-for="k in CONCERT_KIND_OPTIONS" :key="k" :value="k">{{ k }}</option>
       </select>
       <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px;">
         <input type="checkbox" v-model="reviewOnly" />
@@ -33,8 +45,8 @@
             <th>{{ bt('concertDate') }}</th>
             <th>{{ bt('concertTitle') }}</th>
             <th>{{ bt('concertCity') }}</th>
-            <th>{{ bt('concertKind') }}</th>
-            <th>{{ bt('concertNotes') }}</th>
+            <th>{{ bt('showTypeLabel') }}</th>
+            <th>{{ bt('timelineStatus') }}</th>
             <th></th>
           </tr>
         </thead>
@@ -50,10 +62,15 @@
             <td :data-label="bt('concertTitle')">
               <strong>{{ item.title }}</strong>
               <span v-if="item.needsReview" class="bhq-pill review" style="margin-left: 6px;">{{ bt('needsReview') }}</span>
+              <div v-if="item.notes" style="font-size: 11px; color: var(--bhq-muted); margin-top: 2px;">{{ item.notes }}</div>
             </td>
             <td :data-label="bt('concertCity')">{{ item.city || '—' }}</td>
-            <td :data-label="bt('concertKind')"><span class="bhq-pill">{{ item.kind }}</span></td>
-            <td :data-label="bt('concertNotes')">{{ item.notes || '—' }}</td>
+            <td :data-label="bt('showTypeLabel')">
+              <span class="bhq-pill">{{ inferShowType(item) }}</span>
+            </td>
+            <td :data-label="bt('timelineStatus')">
+              <span class="bhq-pill" :class="timelineClass(item)">{{ timelineLabel(item) }}</span>
+            </td>
             <td>
               <button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(item)">{{ bt('edit') }}</button>
             </td>
@@ -88,15 +105,31 @@
                 <label for="bc-title">{{ bt('concertTitle') }}</label>
                 <input id="bc-title" v-model="form.title" type="text" class="bhq-input" required />
               </div>
-              <div class="bhq-field">
+              <div class="bhq-field span-2">
                 <label for="bc-city">{{ bt('concertCity') }}</label>
                 <input id="bc-city" v-model="form.city" type="text" class="bhq-input" />
               </div>
               <div class="bhq-field">
+                <label for="bc-loc-city">{{ bt('locationCity') }}</label>
+                <input id="bc-loc-city" v-model="form.locationCity" type="text" class="bhq-input" />
+              </div>
+              <div class="bhq-field">
+                <label for="bc-country">{{ bt('countryLabel') }}</label>
+                <select id="bc-country" v-model="form.country" class="bhq-select">
+                  <option v-for="c in COUNTRY_OPTIONS" :key="c" :value="c">{{ c || '—' }}</option>
+                </select>
+              </div>
+              <div class="bhq-field">
+                <label for="bc-show-type">{{ bt('showTypeLabel') }}</label>
+                <select id="bc-show-type" v-model="form.showType" class="bhq-select">
+                  <option value="">—</option>
+                  <option v-for="st in SHOW_TYPE_OPTIONS" :key="st" :value="st">{{ st }}</option>
+                </select>
+              </div>
+              <div class="bhq-field">
                 <label for="bc-kind">{{ bt('concertKind') }}</label>
                 <select id="bc-kind" v-model="form.kind" class="bhq-select">
-                  <option value="TWIIIINS">TWIIIINS</option>
-                  <option value="Theatre">Theatre</option>
+                  <option v-for="k in CONCERT_KIND_OPTIONS" :key="k" :value="k">{{ k }}</option>
                 </select>
               </div>
               <div class="bhq-field span-2">
@@ -131,15 +164,29 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
+import ShowInsightsPanel from '../components/ShowInsightsPanel.vue'
+import {
+  COUNTRY_OPTIONS,
+  SHOW_TYPE_OPTIONS,
+  CONCERT_KIND_OPTIONS,
+  inferShowType,
+  isPastConcert,
+  todayIso
+} from '../insightsUtils'
 
+const route = useRoute()
+const router = useRouter()
 const bookingStore = useBookingStore()
+
 const items = ref([])
 const search = ref('')
+const yearFilter = ref('all')
 const kindFilter = ref('')
 const reviewOnly = ref(false)
 const modalOpen = ref(false)
@@ -148,12 +195,15 @@ const saving = ref(false)
 const conflictLatest = ref(null)
 const form = ref(emptyForm())
 
-function emptyForm() {
+function emptyForm(initialDate = '') {
   return {
-    date: '',
+    date: initialDate,
     endDate: '',
     title: '',
     city: '',
+    locationCity: '',
+    country: '',
+    showType: '',
     kind: 'TWIIIINS',
     notes: '',
     needsReview: false,
@@ -161,15 +211,40 @@ function emptyForm() {
   }
 }
 
+const availableYears = computed(() =>
+  [...new Set(items.value.map((i) => String(i.date || '').slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a))
+)
+
+const completedTwiiiinsCount = computed(
+  () => items.value.filter((i) => !i.needsReview && isPastConcert(i) && i.kind !== 'Theatre').length
+)
+
+const completedTheatreCount = computed(
+  () => items.value.filter((i) => !i.needsReview && isPastConcert(i) && i.kind === 'Theatre').length
+)
+
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   return items.value.filter((item) => {
+    if (yearFilter.value !== 'all' && !String(item.date || '').startsWith(yearFilter.value)) return false
     if (kindFilter.value && item.kind !== kindFilter.value) return false
     if (reviewOnly.value && !item.needsReview) return false
     if (!q) return true
-    return [item.date, item.title, item.city, item.notes].some((v) => String(v || '').toLowerCase().includes(q))
+    return [item.date, item.title, item.city, item.locationCity, item.country, item.showType, item.notes].some((v) =>
+      String(v || '').toLowerCase().includes(q)
+    )
   })
 })
+
+function timelineLabel(item) {
+  if (item.needsReview) return bt('timelineCheck')
+  return String(item.date || '') < todayIso() ? bt('timelinePlayed') : bt('timelineUpcoming')
+}
+
+function timelineClass(item) {
+  if (item.needsReview) return 'review'
+  return String(item.date || '') < todayIso() ? 'fixed' : 'open'
+}
 
 async function load() {
   try {
@@ -180,10 +255,10 @@ async function load() {
   }
 }
 
-function openCreate() {
+function openCreate(initialDate = '') {
   editingId.value = null
   conflictLatest.value = null
-  form.value = emptyForm()
+  form.value = emptyForm(initialDate)
   modalOpen.value = true
 }
 
@@ -193,6 +268,9 @@ function populateForm(item) {
     endDate: item.endDate || '',
     title: item.title || '',
     city: item.city || '',
+    locationCity: item.locationCity || '',
+    country: item.country || '',
+    showType: item.showType || '',
     kind: item.kind || 'TWIIIINS',
     notes: item.notes || '',
     needsReview: Boolean(item.needsReview),
@@ -234,7 +312,7 @@ async function save() {
       await apiClient.post('/booking/concerts', payload, { handleErrorLocally: true })
     }
     await load()
-    bookingStore.showToast('Saved')
+    bookingStore.showToast(bt('save'))
     closeModal()
   } catch (err) {
     if (err.response?.status === 409 && err.response?.data?.data) {
@@ -251,12 +329,10 @@ async function removeItem() {
   if (!editingId.value) return
   saving.value = true
   try {
-    await apiClient.delete(`/booking/concerts/${editingId.value}`, {
-      params: form.value.version != null ? { version: form.value.version } : undefined,
-      handleErrorLocally: true
-    })
+    const params = form.value.version !== null ? { version: form.value.version } : {}
+    await apiClient.delete(`/booking/concerts/${editingId.value}`, { params, handleErrorLocally: true })
     await load()
-    bookingStore.showToast('Deleted')
+    bookingStore.showToast(bt('delete'))
     closeModal()
   } catch (err) {
     if (err.response?.status === 409 && err.response?.data?.data) {
@@ -269,5 +345,18 @@ async function removeItem() {
   }
 }
 
-onMounted(load)
+function checkQueryOpen() {
+  if (route.query.new === '1') {
+    const prefillDate = typeof route.query.date === 'string' ? route.query.date : ''
+    openCreate(prefillDate)
+    router.replace({ path: route.path })
+  }
+}
+
+watch(() => route.query, checkQueryOpen)
+
+onMounted(() => {
+  load()
+  checkQueryOpen()
+})
 </script>

@@ -17,34 +17,34 @@
       <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
     </div>
 
-    <div class="bhq-table-wrap">
-      <table class="bhq-table">
-        <thead>
-          <tr>
-            <th>{{ bt('organization') }}</th>
-            <th>{{ bt('person') }}</th>
-            <th>{{ bt('role') }}</th>
-            <th>{{ bt('concertCity') }}</th>
-            <th>{{ bt('email') }}</th>
-            <th>{{ bt('phone') }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="filtered.length === 0">
-            <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
-          </tr>
-          <tr v-for="c in filtered" :key="c.id">
-            <td :data-label="bt('organization')"><strong>{{ c.organization }}</strong></td>
-            <td :data-label="bt('person')">{{ c.person || '—' }}</td>
-            <td :data-label="bt('role')">{{ c.role || '—' }}</td>
-            <td :data-label="bt('concertCity')">{{ c.city || '—' }}</td>
-            <td :data-label="bt('email')">{{ c.email || '—' }}</td>
-            <td :data-label="bt('phone')">{{ c.phone || '—' }}</td>
-            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(c)">{{ bt('edit') }}</button></td>
-          </tr>
-        </tbody>
-      </table>
+    <div v-if="filtered.length === 0" class="bhq-panel" style="text-align: center; color: var(--bhq-muted);">
+      {{ bt('noResults') }}
+    </div>
+    <div v-else class="bhq-cards-grid" data-testid="contacts-grid">
+      <article v-for="c in filtered" :key="c.id" class="bhq-contact-card">
+        <div class="bhq-contact-org">
+          {{ c.organization }}<span v-if="c.city"> · {{ c.city }}</span>
+        </div>
+        <div>
+          <h3>{{ c.person || c.organization }}</h3>
+          <p v-if="c.role" class="bhq-contact-role">{{ c.role }}</p>
+        </div>
+        <div class="bhq-contact-info">
+          <div v-if="c.email">
+            ✉ <a v-if="mailLink(c.email)" :href="mailLink(c.email)" :title="bt('writeEmail')">{{ c.email }}</a>
+            <span v-else>{{ c.email }}</span>
+          </div>
+          <div v-if="c.phone">
+            ☎ <a v-if="phoneLink(c.phone)" :href="phoneLink(c.phone)" :title="bt('callPhone')">{{ c.phone }}</a>
+            <span v-else>{{ c.phone }}</span>
+          </div>
+          <div v-if="c.notes" style="color: var(--bhq-muted); font-size: 12px;">{{ c.notes }}</div>
+        </div>
+        <div class="bhq-contact-footer">
+          <span style="font-size: 11px; color: var(--bhq-muted);">{{ c.reference || bt('contactsDirectory') }}</span>
+          <button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(c)">{{ bt('edit') }}</button>
+        </div>
+      </article>
     </div>
 
     <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="modalOpen = false">
@@ -107,12 +107,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
+import { mailLink, phoneLink } from '../insightsUtils'
 
+const route = useRoute()
+const router = useRouter()
 const bookingStore = useBookingStore()
 const items = ref([])
 const search = ref('')
@@ -189,5 +193,16 @@ async function removeItem() {
   }
 }
 
-onMounted(load)
+function checkQueryOpen() {
+  if (route.query.new === '1') {
+    openCreate()
+    router.replace({ path: route.path })
+  }
+}
+
+watch(() => route.query, checkQueryOpen)
+onMounted(() => {
+  load()
+  checkQueryOpen()
+})
 </script>

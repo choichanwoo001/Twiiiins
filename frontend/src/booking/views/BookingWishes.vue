@@ -33,6 +33,10 @@
         <option value="Medium">Medium</option>
         <option value="Low">Low</option>
       </select>
+      <select v-model="stageFilter" class="bhq-select" data-testid="wishes-stage-filter">
+        <option value="">{{ bt('allStages') }}</option>
+        <option v-for="st in availableStages" :key="st" :value="st">{{ st }}</option>
+      </select>
     </div>
 
     <!-- Wishes Table -->
@@ -42,26 +46,39 @@
           <tr>
             <th>{{ bt('priority') }}</th>
             <th>{{ bt('name') }}</th>
-            <th>{{ bt('category') }}</th>
             <th>{{ bt('concertCity') }}</th>
+            <th>{{ bt('windowLabel') }}</th>
+            <th>{{ bt('person') }}</th>
             <th>{{ bt('stage') }}</th>
             <th>{{ bt('contacted') }}</th>
+            <th>{{ bt('booked') }}</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="filteredWishes.length === 0">
-            <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
+            <td colspan="9" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
           </tr>
           <tr v-for="w in filteredWishes" :key="w.id">
             <td :data-label="bt('priority')">
               <span class="bhq-pill" :class="w.priority === 'High' ? 'high' : ''">{{ w.priority }}</span>
             </td>
-            <td :data-label="bt('name')"><strong>{{ w.name }}</strong></td>
-            <td :data-label="bt('category')">{{ w.category || '—' }}</td>
+            <td :data-label="bt('name')">
+              <strong>{{ w.name }}</strong>
+              <div v-if="w.category" style="font-size: 11px; color: var(--bhq-muted);">{{ w.category }}</div>
+              <a v-if="safeUrl(w.link)" :href="safeUrl(w.link)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
+                {{ bt('officialLink') }}
+              </a>
+            </td>
             <td :data-label="bt('concertCity')">{{ w.city || '—' }}</td>
-            <td :data-label="bt('stage')">{{ w.stage || '—' }}</td>
-            <td :data-label="bt('contacted')">{{ w.booked ? '✓ Booked' : (w.contacted ? '✓' : '—') }}</td>
+            <td :data-label="bt('windowLabel')">{{ w.windowLabel || '—' }}</td>
+            <td :data-label="bt('person')">
+              <div>{{ w.person || '—' }}</div>
+              <div v-if="w.email" style="font-size: 11px; color: var(--bhq-muted);">{{ w.email }}</div>
+            </td>
+            <td :data-label="bt('stage')"><span class="bhq-pill">{{ w.stage || 'Wishlist' }}</span></td>
+            <td :data-label="bt('contacted')">{{ w.contacted ? '✓' : '—' }}</td>
+            <td :data-label="bt('booked')">{{ w.booked ? '✓' : '—' }}</td>
             <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openWishEdit(w)">{{ bt('edit') }}</button></td>
           </tr>
         </tbody>
@@ -75,22 +92,31 @@
           <tr>
             <th>{{ bt('name') }}</th>
             <th>{{ bt('windowDates') }}</th>
+            <th>{{ bt('concertCity') }}</th>
             <th>{{ bt('deadline') }}</th>
             <th>{{ bt('stage') }}</th>
-            <th>{{ bt('concertCity') }}</th>
+            <th>{{ bt('followup') }}</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="filteredLeads.length === 0">
-            <td colspan="6" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
+            <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
           </tr>
           <tr v-for="l in filteredLeads" :key="l.id">
-            <td :data-label="bt('name')"><strong>{{ l.name }}</strong></td>
+            <td :data-label="bt('name')">
+              <strong>{{ l.name }}</strong>
+              <div v-if="safeUrl(l.link)">
+                <a :href="safeUrl(l.link)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
+                  {{ bt('officialLink') }}
+                </a>
+              </div>
+            </td>
             <td :data-label="bt('windowDates')">{{ l.dates || '—' }}</td>
-            <td :data-label="bt('deadline')">{{ l.deadline || '—' }}</td>
-            <td :data-label="bt('stage')">{{ l.stage || '—' }}</td>
             <td :data-label="bt('concertCity')">{{ l.city || '—' }}</td>
+            <td :data-label="bt('deadline')">{{ l.deadline || '—' }}</td>
+            <td :data-label="bt('stage')"><span class="bhq-pill">{{ l.stage || 'Target' }}</span></td>
+            <td :data-label="bt('followup')">{{ l.followup || '—' }}</td>
             <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openLeadEdit(l)">{{ bt('edit') }}</button></td>
           </tr>
         </tbody>
@@ -252,20 +278,34 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
+import { safeUrl } from '../insightsUtils'
 
+const route = useRoute()
+const router = useRouter()
 const bookingStore = useBookingStore()
 const activeTab = ref('wishes')
 const wishes = ref([])
 const leads = ref([])
 const search = ref('')
 const priorityFilter = ref('')
+const stageFilter = ref('')
 const saving = ref(false)
 const conflictLatest = ref(null)
+
+const availableStages = computed(() => {
+  const source = activeTab.value === 'wishes' ? wishes.value : leads.value
+  return [...new Set(source.map((item) => item.stage).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+})
+
+watch(activeTab, () => {
+  stageFilter.value = ''
+})
 
 const wishModalOpen = ref(false)
 const editingWishId = ref(null)
@@ -279,17 +319,19 @@ const filteredWishes = computed(() => {
   const q = search.value.trim().toLowerCase()
   return wishes.value.filter((w) => {
     if (priorityFilter.value && w.priority !== priorityFilter.value) return false
+    if (stageFilter.value && w.stage !== stageFilter.value) return false
     if (!q) return true
-    return [w.name, w.category, w.city, w.stage, w.person, w.notes].some((v) => String(v || '').toLowerCase().includes(q))
+    return [w.name, w.category, w.city, w.stage, w.person, w.email, w.windowLabel, w.notes].some((v) => String(v || '').toLowerCase().includes(q))
   })
 })
 
 const filteredLeads = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return leads.value
-  return leads.value.filter((l) =>
-    [l.name, l.dates, l.deadline, l.stage, l.city, l.notes].some((v) => String(v || '').toLowerCase().includes(q))
-  )
+  return leads.value.filter((l) => {
+    if (stageFilter.value && l.stage !== stageFilter.value) return false
+    if (!q) return true
+    return [l.name, l.dates, l.deadline, l.stage, l.city, l.followup, l.notes].some((v) => String(v || '').toLowerCase().includes(q))
+  })
 })
 
 async function loadAll() {
@@ -412,5 +454,21 @@ async function deleteLead() {
   }
 }
 
-onMounted(loadAll)
+function checkQueryOpen() {
+  if (route.query.new === 'wish') {
+    activeTab.value = 'wishes'
+    openWishCreate()
+    router.replace({ path: route.path })
+  } else if (route.query.new === 'lead') {
+    activeTab.value = 'leads'
+    openLeadCreate()
+    router.replace({ path: route.path })
+  }
+}
+
+watch(() => route.query, checkQueryOpen)
+onMounted(() => {
+  loadAll()
+  checkQueryOpen()
+})
 </script>

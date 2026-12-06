@@ -9,43 +9,143 @@
       <div class="bhq-head-actions">
         <button type="button" class="bhq-btn" @click="shiftYear(-1)" :aria-label="bt('prevYear')" data-testid="cal-prev-year">« {{ year - 1 }}</button>
         <button type="button" class="bhq-btn" @click="shiftMonth(-1)" :aria-label="bt('prevMonth')" data-testid="cal-prev-month">‹</button>
-        <strong style="min-width: 112px; text-align: center; font-size: 16px;" data-testid="cal-heading">
+        <strong style="min-width: 96px; text-align: center; font-size: 16px;" data-testid="cal-heading">
           {{ year }}-{{ String(month).padStart(2, '0') }}
         </strong>
         <button type="button" class="bhq-btn" @click="shiftMonth(1)" :aria-label="bt('nextMonth')" data-testid="cal-next-month">›</button>
         <button type="button" class="bhq-btn" @click="shiftYear(1)" :aria-label="bt('nextYear')" data-testid="cal-next-year">{{ year + 1 }} »</button>
+        <div class="bhq-toggle" role="group" aria-label="Calendar view">
+          <button type="button" :class="{ active: viewMode === 'month' }" @click="viewMode = 'month'" data-testid="cal-view-month">
+            {{ bt('viewMonth') }}
+          </button>
+          <button type="button" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'" data-testid="cal-view-list">
+            {{ bt('viewList') }}
+          </button>
+        </div>
       </div>
     </div>
 
-    <div class="bhq-panel" style="padding: 0; overflow: hidden;">
-      <div class="bhq-cal-grid">
-        <div v-for="wd in weekdays" :key="wd" class="bhq-cal-weekday">{{ wd }}</div>
-        <button
-          v-for="cell in monthCells"
-          :key="cell.key"
-          type="button"
-          class="bhq-cal-cell"
-          :class="{ dim: cell.dim, 'has-data': !cell.dim && Boolean(daysByIso[cell.iso]) }"
-          :disabled="cell.dim"
-          :data-date="cell.dim ? undefined : cell.iso"
-          @click="!cell.dim && openDayModal(cell.iso)"
-        >
-          <template v-if="!cell.dim">
-            <span class="bhq-cal-daynum">{{ cell.day }}</span>
-            <span
-              v-if="daysByIso[cell.iso]"
-              class="bhq-pill"
-              :class="statusPillClass(daysByIso[cell.iso].status)"
-            >
-              {{ bt('status.' + daysByIso[cell.iso].status) }}
-            </span>
-            <span v-if="daysByIso[cell.iso]?.title || daysByIso[cell.iso]?.city" class="bhq-cal-note">
-              {{ daysByIso[cell.iso].title || daysByIso[cell.iso].city }}
-            </span>
-          </template>
-        </button>
+    <!-- Month Grid View -->
+    <template v-if="viewMode === 'month'">
+      <div class="bhq-panel" style="padding: 0; overflow: hidden;">
+        <div class="bhq-cal-grid">
+          <div v-for="wd in weekdays" :key="wd" class="bhq-cal-weekday">{{ wd }}</div>
+          <button
+            v-for="cell in monthCells"
+            :key="cell.key"
+            type="button"
+            class="bhq-cal-cell"
+            :class="{
+              dim: cell.dim,
+              'has-data': !cell.dim && Boolean(daysByIso[cell.iso]),
+              'has-history': !cell.dim && (concertsByIso[cell.iso]?.length || 0) > 0
+            }"
+            :disabled="cell.dim"
+            :data-date="cell.dim ? undefined : cell.iso"
+            @click="!cell.dim && openDayModal(cell.iso)"
+          >
+            <template v-if="!cell.dim">
+              <span class="bhq-cal-daynum">{{ cell.day }}</span>
+              <span
+                v-if="(concertsByIso[cell.iso]?.length || 0) > 0"
+                class="bhq-pill bhq-cal-show-pill"
+              >
+                ♪ {{ concertsByIso[cell.iso].length }}
+              </span>
+              <span
+                v-if="daysByIso[cell.iso]"
+                class="bhq-pill"
+                :class="statusPillClass(daysByIso[cell.iso].status)"
+              >
+                {{ bt('status.' + daysByIso[cell.iso].status) }}
+              </span>
+              <span v-if="cellNote(cell.iso)" class="bhq-cal-note">
+                {{ cellNote(cell.iso) }}
+              </span>
+            </template>
+          </button>
+        </div>
       </div>
-    </div>
+
+      <!-- Month Performances & Bookings Summary Panel -->
+      <section class="bhq-panel" data-testid="cal-month-summary">
+        <div class="bhq-panel-head">
+          <div>
+            <h2>{{ year }}-{{ String(month).padStart(2, '0') }} — {{ bt('monthPerformancesTitle') }}</h2>
+            <p>{{ monthConcerts.length }} {{ bt('navConcerts') }} · {{ monthDays.length }} {{ bt('navCalendar') }}</p>
+          </div>
+          <router-link :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary bhq-btn-sm">
+            ＋ {{ bt('addShow') }}
+          </router-link>
+        </div>
+
+        <div v-if="monthConcerts.length === 0 && monthDays.length === 0" style="color: var(--bhq-muted); font-size: 13px;">
+          {{ bt('monthPerformancesEmpty') }}
+        </div>
+        <div v-else>
+          <div v-for="c in monthConcerts" :key="'c-' + c.id" class="bhq-priority-item">
+            <div>
+              <strong>{{ c.date }} · {{ c.title }}</strong>
+              <small>{{ c.city || '—' }} · {{ c.kind }}<span v-if="c.needsReview"> · {{ bt('needsReview') }}</span></small>
+            </div>
+            <router-link to="/team/booking/concerts" class="bhq-btn bhq-btn-sm">{{ bt('edit') }}</router-link>
+          </div>
+          <div v-for="d in monthDays" :key="'d-' + d.date" class="bhq-priority-item">
+            <div>
+              <strong>{{ d.date }} · {{ d.title || bt('status.' + d.status) }}</strong>
+              <small>{{ d.city || '—' }} · {{ bt('status.' + d.status) }}</small>
+            </div>
+            <button type="button" class="bhq-btn bhq-btn-sm" @click="openDayModal(d.date)">{{ bt('edit') }}</button>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- List View -->
+    <template v-else>
+      <div class="bhq-filterbar">
+        <input v-model="listSearch" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+        <router-link :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary">
+          ＋ {{ bt('addShow') }}
+        </router-link>
+      </div>
+      <div class="bhq-table-wrap">
+        <table class="bhq-table">
+          <thead>
+            <tr>
+              <th>{{ bt('concertDate') }}</th>
+              <th>{{ bt('dayStatus') }}</th>
+              <th>{{ bt('dayTitle') }}</th>
+              <th>{{ bt('dayCity') }}</th>
+              <th>{{ bt('concertKind') }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="filteredListRows.length === 0">
+              <td colspan="6" style="text-align: center; color: var(--bhq-muted);">{{ bt('monthPerformancesEmpty') }}</td>
+            </tr>
+            <tr v-for="row in filteredListRows" :key="row.key">
+              <td :data-label="bt('concertDate')"><strong>{{ row.date }}</strong></td>
+              <td :data-label="bt('dayStatus')">
+                <span class="bhq-pill" :class="row.pillClass">{{ row.statusLabel }}</span>
+              </td>
+              <td :data-label="bt('dayTitle')"><strong>{{ row.title }}</strong></td>
+              <td :data-label="bt('dayCity')">{{ row.city || '—' }}</td>
+              <td :data-label="bt('concertKind')">{{ row.kind }}</td>
+              <td>
+                <button v-if="row.source === 'day'" type="button" class="bhq-btn bhq-btn-sm" @click="openDayModal(row.date)">
+                  {{ bt('edit') }}
+                </button>
+                <router-link v-else to="/team/booking/concerts" class="bhq-btn bhq-btn-sm">
+                  {{ bt('edit') }}
+                </router-link>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
 
     <!-- Day Edit Modal / Bottom Sheet -->
     <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="closeModal">
@@ -57,6 +157,15 @@
 
         <form @submit.prevent="saveDay">
           <div class="bhq-modal-body">
+            <!-- Shows already recorded on this date -->
+            <div v-if="selectedDateConcerts.length > 0" style="margin-bottom: 14px; padding: 10px 12px; background: var(--bhq-subtle); border: 1px solid var(--bhq-line); border-radius: 3px;">
+              <strong style="display: block; font-size: 12px; margin-bottom: 6px;">{{ bt('showsInDate') }} ({{ selectedDateConcerts.length }})</strong>
+              <div v-for="sc in selectedDateConcerts" :key="sc.id" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0;">
+                <span>♪ <strong>{{ sc.title }}</strong> <span style="color: var(--bhq-muted);">{{ sc.city }}</span></span>
+                <router-link to="/team/booking/concerts" class="bhq-btn bhq-btn-sm">{{ bt('edit') }}</router-link>
+              </div>
+            </div>
+
             <ConflictBanner
               :visible="Boolean(conflictLatest)"
               @load-latest="applyConflictLatest"
@@ -103,7 +212,7 @@
           </div>
 
           <div class="bhq-modal-foot">
-            <div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button
                 v-if="hasExistingRecord"
                 type="button"
@@ -114,6 +223,12 @@
               >
                 {{ bt('clearDay') }}
               </button>
+              <router-link
+                :to="{ path: '/team/booking/concerts', query: { new: '1', date: selectedDate } }"
+                class="bhq-btn"
+              >
+                ＋ {{ bt('addShowOnDate') }}
+              </router-link>
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="bhq-btn" @click="closeModal">{{ bt('cancel') }}</button>
@@ -135,12 +250,16 @@ import { bt, bookingLang } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
 import { buildMonthGrid, DAY_STATUS_OPTIONS, statusPillClass } from '../calendarUtils'
+import { todayIso } from '../insightsUtils'
 
 const bookingStore = useBookingStore()
 
 const year = ref(2027)
 const month = ref(1)
+const viewMode = ref('month')
+const listSearch = ref('')
 const daysByIso = ref({})
+const allConcerts = ref([])
 const modalOpen = ref(false)
 const selectedDate = ref('')
 const hasExistingRecord = ref(false)
@@ -173,6 +292,78 @@ const weekdays = computed(() => {
 })
 
 const monthCells = computed(() => buildMonthGrid(year.value, month.value))
+const monthPrefix = computed(() => `${year.value}-${String(month.value).padStart(2, '0')}`)
+
+const concertsByIso = computed(() => {
+  const map = {}
+  for (const c of allConcerts.value) {
+    if (!c?.date) continue
+    if (!map[c.date]) map[c.date] = []
+    map[c.date].push(c)
+  }
+  return map
+})
+
+const monthConcerts = computed(() =>
+  allConcerts.value
+    .filter((c) => {
+      if (!c?.date) return false
+      if (String(c.date).startsWith(monthPrefix.value)) return true
+      if (c.endDate) {
+        return c.date <= `${monthPrefix.value}-31` && c.endDate >= `${monthPrefix.value}-01`
+      }
+      return false
+    })
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+)
+
+const monthDays = computed(() =>
+  Object.values(daysByIso.value)
+    .filter((d) => String(d.date).startsWith(monthPrefix.value))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+)
+
+const selectedDateConcerts = computed(() => concertsByIso.value[selectedDate.value] || [])
+
+const filteredListRows = computed(() => {
+  const today = todayIso()
+  const rows = [
+    ...monthConcerts.value.map((c) => ({
+      key: 'c-' + c.id,
+      source: 'concert',
+      date: c.endDate ? `${c.date} – ${c.endDate}` : c.date,
+      statusLabel: c.needsReview ? bt('timelineCheck') : c.date < today ? bt('timelinePlayed') : bt('timelineUpcoming'),
+      pillClass: c.needsReview ? 'review' : 'fixed',
+      title: c.title,
+      city: c.city,
+      kind: c.kind
+    })),
+    ...monthDays.value.map((d) => ({
+      key: 'd-' + d.date,
+      source: 'day',
+      date: d.date,
+      statusLabel: bt('status.' + d.status),
+      pillClass: statusPillClass(d.status),
+      title: d.title || bt('status.' + d.status),
+      city: d.city,
+      kind: bt('navCalendar')
+    }))
+  ]
+  const q = listSearch.value.trim().toLowerCase()
+  if (!q) return rows
+  return rows.filter((r) =>
+    [r.date, r.statusLabel, r.title, r.city, r.kind].some((v) => String(v || '').toLowerCase().includes(q))
+  )
+})
+
+function cellNote(iso) {
+  const shows = concertsByIso.value[iso]
+  if (shows && shows.length > 0) {
+    return shows.map((s) => s.title).join(' · ')
+  }
+  const d = daysByIso.value[iso]
+  return d?.title || d?.city || ''
+}
 
 async function loadYearDays() {
   try {
@@ -185,6 +376,15 @@ async function loadYearDays() {
     daysByIso.value = map
   } catch {
     daysByIso.value = {}
+  }
+}
+
+async function loadConcerts() {
+  try {
+    const res = await apiClient.get('/booking/concerts', { handleErrorLocally: true })
+    allConcerts.value = res.data?.data || []
+  } catch {
+    allConcerts.value = []
   }
 }
 
@@ -258,7 +458,7 @@ async function saveDay() {
     if (res.data?.data) {
       daysByIso.value[selectedDate.value] = res.data.data
     }
-    bookingStore.showToast(`${selectedDate.value} saved`)
+    bookingStore.showToast(bt('save'))
     closeModal()
   } catch (err) {
     if (err.response?.status === 409 && err.response?.data?.data) {
@@ -275,12 +475,10 @@ async function clearDay() {
   saving.value = true
   conflictLatest.value = null
   try {
-    await apiClient.delete(`/booking/days/${selectedDate.value}`, {
-      params: form.value.version != null ? { version: form.value.version } : undefined,
-      handleErrorLocally: true
-    })
+    const params = form.value.version !== null ? { version: form.value.version } : {}
+    await apiClient.delete(`/booking/days/${selectedDate.value}`, { params, handleErrorLocally: true })
     delete daysByIso.value[selectedDate.value]
-    bookingStore.showToast(`${selectedDate.value} cleared`)
+    bookingStore.showToast(bt('clearDay'))
     closeModal()
   } catch (err) {
     if (err.response?.status === 409 && err.response?.data?.data) {
@@ -293,11 +491,9 @@ async function clearDay() {
   }
 }
 
-watch(year, () => {
-  loadYearDays()
-})
-
+watch(year, loadYearDays)
 onMounted(() => {
   loadYearDays()
+  loadConcerts()
 })
 </script>

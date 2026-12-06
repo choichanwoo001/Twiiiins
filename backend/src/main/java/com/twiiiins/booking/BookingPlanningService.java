@@ -32,6 +32,9 @@ public class BookingPlanningService {
         @NotBlank(message = "공연명은 필수입니다.")
         private String title;
         private String city;
+        private String locationCity;
+        private String country;
+        private String showType;
         private String kind = "TWIIIINS";
         private String notes;
         private boolean needsReview;
@@ -140,6 +143,9 @@ public class BookingPlanningService {
         entity.setEndDate(req.getEndDate());
         entity.setTitle(req.getTitle().trim());
         entity.setCity(trimToNull(req.getCity()));
+        entity.setLocationCity(trimToNull(req.getLocationCity()));
+        entity.setCountry(trimToNull(req.getCountry()));
+        entity.setShowType(trimToNull(req.getShowType()));
         entity.setKind(req.getKind() != null && !req.getKind().isBlank() ? req.getKind().trim() : "TWIIIINS");
         entity.setNotes(trimToNull(req.getNotes()));
         entity.setNeedsReview(req.isNeedsReview());

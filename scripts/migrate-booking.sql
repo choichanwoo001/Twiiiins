@@ -43,8 +43,6 @@ DEALLOCATE PREPARE promote_stmt;
 -- 2. Extend existing admin_sessions for SUPER_ADMIN passwordless impersonation.
 CALL booking_add_column('admin_sessions', 'impersonated_username', 'VARCHAR(100) NULL');
 
-DROP PROCEDURE booking_add_column;
-
 -- 3. Dedicated Booking HQ tables (completely isolated from public concerts / contacts).
 
 CREATE TABLE IF NOT EXISTS `booking_days` (
@@ -74,6 +72,9 @@ CREATE TABLE IF NOT EXISTS `booking_concerts` (
   `end_date` DATE NULL,
   `title` VARCHAR(255) NOT NULL,
   `city` VARCHAR(160) NULL,
+  `location_city` VARCHAR(120) NULL,
+  `country` VARCHAR(80) NULL,
+  `show_type` VARCHAR(80) NULL,
   `kind` VARCHAR(40) NOT NULL DEFAULT 'TWIIIINS',
   `notes` TEXT NULL,
   `needs_review` BOOLEAN NOT NULL DEFAULT FALSE,
@@ -85,6 +86,13 @@ CREATE TABLE IF NOT EXISTS `booking_concerts` (
   INDEX `idx_booking_concerts_kind` (`kind`),
   INDEX `idx_booking_concerts_external_id` (`external_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 3.1 Additive columns on booking_concerts for Insights statistics (idempotent for existing DBs).
+CALL booking_add_column('booking_concerts', 'location_city', 'VARCHAR(120) NULL');
+CALL booking_add_column('booking_concerts', 'country', 'VARCHAR(80) NULL');
+CALL booking_add_column('booking_concerts', 'show_type', 'VARCHAR(80) NULL');
+
+DROP PROCEDURE booking_add_column;
 
 CREATE TABLE IF NOT EXISTS `booking_tour_windows` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,

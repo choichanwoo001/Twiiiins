@@ -117,13 +117,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
 import { statusPillClass } from '../calendarUtils'
 
+const route = useRoute()
+const router = useRouter()
 const bookingStore = useBookingStore()
 const items = ref([])
 const search = ref('')
@@ -239,5 +242,16 @@ async function removeItem() {
   }
 }
 
-onMounted(load)
+function checkQueryOpen() {
+  if (route.query.new === '1') {
+    openCreate()
+    router.replace({ path: route.path })
+  }
+}
+
+watch(() => route.query, checkQueryOpen)
+onMounted(() => {
+  load()
+  checkQueryOpen()
+})
 </script>

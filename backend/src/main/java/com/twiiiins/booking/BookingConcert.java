@@ -32,6 +32,15 @@ public class BookingConcert {
     @Column(length = 160)
     private String city;
 
+    @Column(name = "location_city", length = 120)
+    private String locationCity;
+
+    @Column(length = 80)
+    private String country;
+
+    @Column(name = "show_type", length = 80)
+    private String showType;
+
     @Column(nullable = false, length = 40)
     private String kind = "TWIIIINS";
 
