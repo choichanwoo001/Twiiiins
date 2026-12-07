@@ -24,6 +24,26 @@ def xml_counts(path):
     return counts
 
 
+def testcontainer_ids():
+    result = subprocess.run(
+        ['docker', 'ps', '--all', '--quiet', '--filter', 'label=org.testcontainers=true'],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
+    return set(result.stdout.split())
+
+
+def wait_for_testcontainers(existing_ids):
+    deadline = time.monotonic() + 60
+    pending = testcontainer_ids() - existing_ids
+    if pending:
+        print('Waiting for Testcontainers cleanup before starting Chromium', flush=True)
+    while pending:
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'Testcontainers cleanup timed out: {", ".join(sorted(pending))}')
+        time.sleep(1)
+        pending = testcontainer_ids() - existing_ids
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--repeat', type=int, default=3)
@@ -66,7 +86,9 @@ def main():
             save()
 
     def backend_checks(round_dir, row):
+        existing_ids = testcontainer_ids()
         run('backend', [gradle, 'test', 'mysqlTest', 'bootJar', '--rerun-tasks', '--no-daemon'], 'backend', round_dir, row)
+        wait_for_testcontainers(existing_ids)
         for task in ['test', 'mysqlTest']:
             reports = list((ROOT / 'backend/build/test-results' / task).glob('TEST-*.xml'))
             assert reports, f'No reports for {task}'
