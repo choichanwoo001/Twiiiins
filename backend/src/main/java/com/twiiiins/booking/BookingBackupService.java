@@ -188,7 +188,8 @@ public class BookingBackupService {
 
             // Sparse storage rule: skip completely empty 'Not specified' placeholder days
             boolean isEmptyPlaceholder = "Not specified".equalsIgnoreCase(status)
-                    && availability == null && title == null && city == null && contact == null && notes == null
+                    && (availability == null || "Not specified".equalsIgnoreCase(availability))
+                    && title == null && city == null && contact == null && notes == null
                     && !festival && !privateEvent && !wedding && !fixed && !available;
             if (isEmptyPlaceholder) {
                 continue;

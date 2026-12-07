@@ -192,6 +192,30 @@ test('BOOKING role redirects to /team/booking/overview, blocks private URLs, and
   expect(overflow).toBeLessThanOrEqual(0)
 })
 
+test('restore preview skips empty prototype dates and keeps notes', async ({ page }) => {
+  const api = mockBookingApi(page, { username: 'chanwoo', role: 'SUPER_ADMIN', actorUsername: 'chanwoo', impersonating: false })
+  await api.attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+
+  await page.goto('/team/booking/data')
+  const unspecifiedDay = { status: 'Not specified', availability: '  NOT SPECIFIED  ' }
+  const backup = {
+    days: [
+      { date: '2027-05-23', status: 'Fixed' },
+      { date: '2027-05-24', ...unspecifiedDay },
+      { date: '2027-05-25', ...unspecifiedDay, notes: 'Keep this note' },
+      { date: '2027-05-26', status: 'Not specified', availability: '' }
+    ],
+    history: [], wishes: [], leads: [], venues: [], contacts: [], windows: []
+  }
+  await page.getByTestId('restore-file-input').setInputFiles({
+    name: 'seed-data.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  })
+  await expect(page.getByTestId('restore-preview-box').getByText('days: 2', { exact: true })).toBeVisible()
+})
+
 test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, switches EN/DE/KO, and uses impersonation banner', async ({ page }) => {
   const api = mockBookingApi(page, { username: 'chanwoo', role: 'SUPER_ADMIN', actorUsername: 'chanwoo', impersonating: false })
   await api.attach()
