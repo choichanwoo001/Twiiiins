@@ -49,7 +49,8 @@ if __name__ == '__main__':
           [NPM, 'exec', '--', 'vitest', 'run', 'tests/unit/services.test.js', '-t', 'invalidates the cached list'],
           'frontend', lambda output: 'to be called 2 times, but got 1 times' in output)
     prove('missing-write-authentication', 'backend/src/main/java/com/twiiiins/config/SecurityConfig.java',
-          '.requestMatchers("/api/**").hasRole("ADMIN")', '.requestMatchers("/api/**").permitAll()',
+          '.requestMatchers("/api/**").hasAnyRole("SUPER_ADMIN", "ADMIN")',
+          '.requestMatchers("/api/**").permitAll()',
           [GRADLE, 'test', '--tests', 'com.twiiiins.flows.CmsFlowTest.everyMappedProtectedWriteRejectsAnonymousAndForgedTokens', '--no-daemon'],
           'backend', auth_evidence)
     print('All representative regressions were detected. Sources restored; rerun the green suite.')
