@@ -24,6 +24,26 @@ def xml_counts(path):
     return counts
 
 
+def testcontainer_ids():
+    result = subprocess.run(
+        ['docker', 'ps', '--all', '--quiet', '--filter', 'label=org.testcontainers=true'],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
+    return set(result.stdout.split())
+
+
+def wait_for_testcontainers(existing_ids):
+    deadline = time.monotonic() + 60
+    pending = testcontainer_ids() - existing_ids
+    if pending:
+        print('Waiting for Testcontainers cleanup before starting Chromium', flush=True)
+    while pending:
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'Testcontainers cleanup timed out: {", ".join(sorted(pending))}')
+        time.sleep(1)
+        pending = testcontainer_ids() - existing_ids
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--repeat', type=int, default=3)
@@ -66,7 +86,9 @@ def main():
             save()
 
     def backend_checks(round_dir, row):
+        existing_ids = testcontainer_ids()
         run('backend', [gradle, 'test', 'mysqlTest', 'bootJar', '--rerun-tasks', '--no-daemon'], 'backend', round_dir, row)
+        wait_for_testcontainers(existing_ids)
         for task in ['test', 'mysqlTest']:
             reports = list((ROOT / 'backend/build/test-results' / task).glob('TEST-*.xml'))
             assert reports, f'No reports for {task}'
@@ -82,10 +104,12 @@ def main():
                 save()
         run('backend-coverage', [sys.executable, 'scripts/check-test-coverage.py', 'backend'], '.', round_dir, row)
 
-    def frontend_checks(round_dir, row):
+    def frontend_build(round_dir, row):
         run('unit', [npm, 'run', 'test:coverage', '--', '--reporter=default', '--reporter=junit', '--outputFile=.cache/unit.xml'], 'frontend', round_dir, row)
         frontend_report('unit', '.cache/unit.xml', round_dir, row)
         run('frontend-build', [npm, 'run', 'build'], 'frontend', round_dir, row)
+
+    def frontend_browser_checks(round_dir, row):
         run('browser', [npm, 'run', 'test:e2e'], 'frontend', round_dir, row)
         frontend_report('browser', '.cache/playwright.xml', round_dir, row)
         run('preview', [npm, 'run', 'test:preview'], 'frontend', round_dir, row)
@@ -100,12 +124,13 @@ def main():
             row = {'number': number, 'steps': [], 'counts': {}}
             summary['rounds'].append(row)
             run('python', [sys.executable, '-m', 'unittest', 'discover', '-s', 'scripts/tests'], '.', round_dir, row)
-            # Separate databases and output trees let the two independent groups run together.
-            # Migrations and real E2E still run serially because they share one Compose project.
             with ThreadPoolExecutor(max_workers=2) as pool:
-                checks = [pool.submit(backend_checks, round_dir, row), pool.submit(frontend_checks, round_dir, row)]
+                checks = [pool.submit(backend_checks, round_dir, row), pool.submit(frontend_build, round_dir, row)]
                 for check in checks:
                     check.result()
+            # Chromium can lose in-flight requests when Testcontainers changes host networking.
+            frontend_browser_checks(round_dir, row)
+            # Migrations and real E2E share one Compose project.
             run('migrations', [sys.executable, 'scripts/test-migrations.py'], '.', round_dir, row)
             run('integration', [sys.executable, 'scripts/test-stack.py', 'run'], '.', round_dir, row)
             frontend_report('integration', '.cache/integration.xml', round_dir, row)
