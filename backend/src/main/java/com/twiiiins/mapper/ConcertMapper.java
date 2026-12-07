@@ -16,10 +16,12 @@ public interface ConcertMapper {
     ConcertDto toDto(Concert entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Concert toEntity(ConcertCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(ConcertUpdateRequest request, @MappingTarget Concert entity);
 }
 

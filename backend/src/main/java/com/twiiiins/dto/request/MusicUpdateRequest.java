@@ -31,4 +31,6 @@ public class MusicUpdateRequest {
 
     @PositiveOrZero
     private Integer displayOrder;
+
+    private Long version;
 }

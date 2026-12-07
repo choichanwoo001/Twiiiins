@@ -24,6 +24,7 @@ public class ProjectDto {
     private String thankYouText;
     private String urlSlug;
     private Integer displayOrder;
+    private Long version;
     private List<String> imageUrls = new ArrayList<>();
     
     // 리뷰 배열 (새로운 방식)

@@ -37,6 +37,20 @@
         </button>
       </div>
 
+      <div class="bhq-panel" data-testid="csv-export-panel">
+        <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('exportCsvTitle') }}</h2>
+        <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('exportCsvDesc') }}</p>
+        <div class="bhq-csv-grid">
+          <button type="button" class="bhq-btn" @click="exportTableCsv('days')">↓ {{ bt('csvCalendar') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('history')">↓ {{ bt('csvConcerts') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('wishes')">↓ {{ bt('csvWishes') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('leads')">↓ {{ bt('csvLeads') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('venues')">↓ {{ bt('csvVenues') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('contacts')">↓ {{ bt('csvContacts') }}</button>
+          <button type="button" class="bhq-btn" @click="exportTableCsv('windows')">↓ {{ bt('csvWindows') }}</button>
+        </div>
+      </div>
+
       <div v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating" class="bhq-panel" data-testid="restore-panel">
         <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('restoreJson') }}</h2>
         <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('restoreDesc') }}</p>
@@ -173,6 +187,7 @@ import { ref } from 'vue'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
+import { downloadCsv } from '../insightsUtils'
 
 const bookingStore = useBookingStore()
 const activeTab = ref('backup')
@@ -205,6 +220,95 @@ async function downloadExport() {
     bookingStore.showToast('JSON exported')
   } catch (err) {
     bookingStore.showToast(err.response?.data?.error?.message || 'Export failed')
+  }
+}
+
+const CSV_SCHEMAS = {
+  days: [
+    { key: 'date', label: 'Date' },
+    { key: 'status', label: 'Status' },
+    { key: 'title', label: 'Title' },
+    { key: 'city', label: 'City' },
+    { key: 'contact', label: 'Contact' },
+    { key: 'notes', label: 'Notes' }
+  ],
+  history: [
+    { key: 'date', label: 'Date' },
+    { key: 'endDate', label: 'EndDate' },
+    { key: 'title', label: 'Title' },
+    { key: 'city', label: 'VenueOrCity' },
+    { key: 'locationCity', label: 'LocationCity' },
+    { key: 'country', label: 'Country' },
+    { key: 'showType', label: 'ShowType' },
+    { key: 'kind', label: 'Kind' },
+    { key: 'needsReview', label: 'NeedsReview' },
+    { key: 'notes', label: 'Notes' }
+  ],
+  wishes: [
+    { key: 'priority', label: 'Priority' },
+    { key: 'name', label: 'Name' },
+    { key: 'category', label: 'Category' },
+    { key: 'city', label: 'City' },
+    { key: 'window', label: 'PreferredDates' },
+    { key: 'person', label: 'Contact' },
+    { key: 'email', label: 'Email' },
+    { key: 'stage', label: 'Stage' },
+    { key: 'contacted', label: 'Contacted' },
+    { key: 'booked', label: 'Booked' },
+    { key: 'link', label: 'Link' },
+    { key: 'notes', label: 'Notes' }
+  ],
+  leads: [
+    { key: 'name', label: 'Festival' },
+    { key: 'dates', label: 'Dates' },
+    { key: 'city', label: 'City' },
+    { key: 'deadline', label: 'Deadline' },
+    { key: 'stage', label: 'Stage' },
+    { key: 'followup', label: 'FollowUp' },
+    { key: 'link', label: 'Link' },
+    { key: 'notes', label: 'Notes' }
+  ],
+  venues: [
+    { key: 'year', label: 'Year' },
+    { key: 'name', label: 'Venue' },
+    { key: 'city', label: 'City' },
+    { key: 'previousDate', label: 'PreviousDate' },
+    { key: 'window', label: 'SuggestedDates' },
+    { key: 'outreach', label: 'Outreach' },
+    { key: 'source', label: 'Source' }
+  ],
+  contacts: [
+    { key: 'organization', label: 'Organization' },
+    { key: 'person', label: 'Person' },
+    { key: 'role', label: 'Role' },
+    { key: 'city', label: 'City' },
+    { key: 'email', label: 'Email' },
+    { key: 'phone', label: 'Phone' },
+    { key: 'reference', label: 'Reference' },
+    { key: 'notes', label: 'Notes' }
+  ],
+  windows: [
+    { key: 'month', label: 'Month' },
+    { key: 'dates', label: 'Dates' },
+    { key: 'status', label: 'Status' },
+    { key: 'occasion', label: 'Occasion' },
+    { key: 'area', label: 'Area' },
+    { key: 'action', label: 'Action' }
+  ]
+}
+
+async function exportTableCsv(kind) {
+  try {
+    const res = await apiClient.get('/booking/export', { handleErrorLocally: true })
+    const payload = res.data?.data || {}
+    const rows = Array.isArray(payload[kind]) ? payload[kind] : []
+    const cols = CSV_SCHEMAS[kind]
+    if (!cols) return
+    const stamp = new Date().toISOString().slice(0, 10)
+    downloadCsv(`twiiiins-booking-${kind}-${stamp}.csv`, cols, rows)
+    bookingStore.showToast(`CSV exported (${kind})`)
+  } catch (err) {
+    bookingStore.showToast(err.response?.data?.error?.message || 'CSV export failed')
   }
 }
 

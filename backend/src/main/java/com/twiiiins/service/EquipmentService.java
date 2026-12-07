@@ -58,10 +58,14 @@ public class EquipmentService {
     public EquipmentDto updateEquipment(@NonNull Long id, @NonNull EquipmentUpdateRequest request) {
         Equipment equipment = equipmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Equipment not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), equipment.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Equipment changed. Reload before saving.");
+        }
         
         equipmentMapper.updateEntityFromUpdateRequest(request, equipment);
         
-        Equipment savedEquipment = translations.capture(equipmentRepository.save(equipment));
+        Equipment savedEquipment = translations.capture(equipmentRepository.saveAndFlush(equipment));
         return equipmentMapper.toDto(savedEquipment);
     }
     

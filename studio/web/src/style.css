@@ -1,0 +1,69 @@
+:root {
+  /* Obsidian Studio Design Tokens */
+  --obs-stage: #0B0B0D;
+  --obs-bg: #111113;
+  --obs-surface: #17171A;
+  --obs-elevated: #202024;
+  --obs-border: #27272C;
+  --obs-border-strong: #38383F;
+
+  --obs-text: #F4F4F5;
+  --obs-muted: #9898A3;
+  --obs-subtle: #6E6E78;
+
+  --obs-bronze: #C4A484;
+  --obs-bronze-hover: #D6BC9C;
+  --obs-bronze-soft: rgba(196, 164, 132, 0.14);
+
+  --obs-tag: #943C31;
+  --obs-tag-soft: rgba(148, 60, 49, 0.18);
+  --obs-success: #4ADE80;
+  --obs-warning: #F59E0B;
+  --obs-danger: #F87171;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--obs-bg);
+  color: var(--obs-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--obs-border-strong);
+  border-radius: 999px;
+}

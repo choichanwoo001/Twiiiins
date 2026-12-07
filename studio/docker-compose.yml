@@ -1,0 +1,55 @@
+services:
+  studio-server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: twiiiins-studio-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - STUDIO_DATA_DIR=/app/data
+      - STUDIO_REPO_DIR=/workspace
+    volumes:
+      - ./data:/app/data
+      - ..:/workspace
+    networks:
+      - studio-net
+
+  studio-gateway:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        VITE_TWIIIINS_PREVIEW_URL: /preview
+    container_name: twiiiins-studio-gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4180:80"
+    volumes:
+      - ./nginx/studio.conf:/etc/nginx/conf.d/default.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - studio-server
+    networks:
+      - studio-net
+
+  # Optional Cloudflare Tunnel (enable with: docker compose --profile tunnel up -d)
+  # Omit --profile tunnel when fronting 127.0.0.1:4180 with your own Nginx/Caddy + DDNS (#29)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: twiiiins-studio-tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - studio-gateway
+    networks:
+      - studio-net
+
+networks:
+  studio-net:
+    driver: bridge

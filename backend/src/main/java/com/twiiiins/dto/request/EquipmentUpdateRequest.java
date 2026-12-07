@@ -19,6 +19,8 @@ public class EquipmentUpdateRequest {
 
     @PositiveOrZero
     private Integer displayOrder;
+
+    private Long version;
 }
 
 

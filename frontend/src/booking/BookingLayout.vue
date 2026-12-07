@@ -22,21 +22,39 @@
           <small>{{ bt('brandSub') }}</small>
         </div>
 
-        <div class="bhq-nav-label">{{ bt('navPlanning') }}</div>
+        <div class="bhq-nav-label">{{ bt('navWorkspace') }}</div>
         <nav class="bhq-nav">
-          <router-link to="/team/booking/overview" class="bhq-nav-link" active-class="active">{{ bt('navOverview') }}</router-link>
-          <router-link to="/team/booking/calendar" class="bhq-nav-link" active-class="active">{{ bt('navCalendar') }}</router-link>
-          <router-link to="/team/booking/concerts" class="bhq-nav-link" active-class="active">{{ bt('navConcerts') }}</router-link>
-          <router-link to="/team/booking/windows" class="bhq-nav-link" active-class="active">{{ bt('navWindows') }}</router-link>
+          <router-link to="/team/booking/overview" class="bhq-nav-link" active-class="active">
+            <span class="bhq-nav-icon" aria-hidden="true">▦</span>{{ bt('navOverview') }}
+          </router-link>
+          <router-link to="/team/booking/calendar" class="bhq-nav-link" active-class="active">
+            <span class="bhq-nav-icon" aria-hidden="true">▦</span>{{ bt('navCalendar') }}
+          </router-link>
+          <router-link to="/team/booking/concerts" class="bhq-nav-link" active-class="active">
+            <span class="bhq-nav-icon" aria-hidden="true">♫</span>{{ bt('navConcerts') }}
+          </router-link>
+          <template v-if="bookingStore.isAdminOrAbove">
+            <router-link to="/team/booking/wishes" class="bhq-nav-link" active-class="active">
+              <span class="bhq-nav-icon" aria-hidden="true">☆</span>{{ bt('navWishes') }}
+            </router-link>
+            <router-link to="/team/booking/venues" class="bhq-nav-link" active-class="active">
+              <span class="bhq-nav-icon" aria-hidden="true">⌂</span>{{ bt('navVenues') }}
+            </router-link>
+            <router-link to="/team/booking/contacts" class="bhq-nav-link" active-class="active">
+              <span class="bhq-nav-icon" aria-hidden="true">♧</span>{{ bt('navContacts') }}
+            </router-link>
+          </template>
+          <router-link to="/team/booking/windows" class="bhq-nav-link" active-class="active">
+            <span class="bhq-nav-icon" aria-hidden="true">▤</span>{{ bt('navWindows') }}
+          </router-link>
         </nav>
 
         <template v-if="bookingStore.isAdminOrAbove">
-          <div class="bhq-nav-label">{{ bt('navPrivate') }}</div>
+          <div class="bhq-nav-label bhq-nav-label-second">{{ bt('navSystem') }}</div>
           <nav class="bhq-nav">
-            <router-link to="/team/booking/wishes" class="bhq-nav-link" active-class="active">{{ bt('navWishes') }}</router-link>
-            <router-link to="/team/booking/venues" class="bhq-nav-link" active-class="active">{{ bt('navVenues') }}</router-link>
-            <router-link to="/team/booking/contacts" class="bhq-nav-link" active-class="active">{{ bt('navContacts') }}</router-link>
-            <router-link to="/team/booking/data" class="bhq-nav-link" active-class="active">{{ bt('navData') }}</router-link>
+            <router-link to="/team/booking/data" class="bhq-nav-link" active-class="active">
+              <span class="bhq-nav-icon" aria-hidden="true">⇩</span>{{ bt('navData') }}
+            </router-link>
           </nav>
         </template>
 
@@ -91,6 +109,40 @@
               <button type="button" :class="{ active: bookingLang === 'de' }" @click="setBookingLang('de')">DE</button>
               <button type="button" :class="{ active: bookingLang === 'ko' }" @click="setBookingLang('ko')">한국어</button>
             </div>
+
+            <!-- Quick Add Menu (role-scoped) -->
+            <div class="bhq-quick-wrap">
+              <button
+                type="button"
+                class="bhq-btn bhq-btn-primary bhq-btn-sm"
+                @click="quickMenuOpen = !quickMenuOpen"
+                data-testid="quick-add-btn"
+              >
+                ＋ {{ bt('addNew') }}
+              </button>
+              <div v-if="quickMenuOpen" class="bhq-quick-menu" role="menu" data-testid="quick-add-menu">
+                <button type="button" role="menuitem" @click="quickNavigate('/team/booking/concerts', { new: '1' })">
+                  ♪ {{ bt('addConcert') }}
+                </button>
+                <button type="button" role="menuitem" @click="quickNavigate('/team/booking/windows', { new: '1' })">
+                  ⇢ {{ bt('addWindow') }}
+                </button>
+                <template v-if="bookingStore.isAdminOrAbove">
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'wish' })">
+                    ★ {{ bt('addWish') }}
+                  </button>
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'lead' })">
+                    ✦ {{ bt('addLead') }}
+                  </button>
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/venues', { new: '1' })">
+                    ⌂ {{ bt('addVenue') }}
+                  </button>
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/contacts', { new: '1' })">
+                    ◎ {{ bt('addContact') }}
+                  </button>
+                </template>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -103,18 +155,27 @@
     <!-- Mobile Bottom Navigation (5 tabs) -->
     <nav class="bhq-mobile-nav" aria-label="Mobile Booking HQ navigation">
       <router-link to="/team/booking/overview" class="bhq-mobile-nav-btn" active-class="active">
+        <span class="bhq-mobile-nav-icon" aria-hidden="true">⌂</span>
         <span>{{ bt('navOverview') }}</span>
       </router-link>
       <router-link to="/team/booking/calendar" class="bhq-mobile-nav-btn" active-class="active">
+        <span class="bhq-mobile-nav-icon" aria-hidden="true">▦</span>
         <span>{{ bt('navCalendar') }}</span>
       </router-link>
       <router-link to="/team/booking/concerts" class="bhq-mobile-nav-btn" active-class="active">
+        <span class="bhq-mobile-nav-icon" aria-hidden="true">♫</span>
         <span>{{ bt('navConcerts') }}</span>
       </router-link>
-      <router-link to="/team/booking/windows" class="bhq-mobile-nav-btn" active-class="active">
-        <span>{{ bt('navWindows') }}</span>
+      <router-link
+        :to="bookingStore.isAdminOrAbove ? '/team/booking/wishes' : '/team/booking/windows'"
+        class="bhq-mobile-nav-btn"
+        active-class="active"
+      >
+        <span class="bhq-mobile-nav-icon" aria-hidden="true">{{ bookingStore.isAdminOrAbove ? '☆' : '▤' }}</span>
+        <span>{{ bookingStore.isAdminOrAbove ? bt('navWishes') : bt('navWindows') }}</span>
       </router-link>
       <button type="button" class="bhq-mobile-nav-btn" :class="{ active: mobileDrawerOpen }" @click="mobileDrawerOpen = !mobileDrawerOpen">
+        <span class="bhq-mobile-nav-icon" aria-hidden="true">☰</span>
         <span>{{ bookingStore.isBookingOnly ? bt('navAccount') : bt('navMore') }}</span>
       </button>
     </nav>
@@ -123,10 +184,10 @@
     <div v-if="mobileDrawerOpen" class="bhq-mobile-drawer-scrim" @click="mobileDrawerOpen = false"></div>
     <div v-if="mobileDrawerOpen" class="bhq-mobile-drawer">
       <template v-if="bookingStore.isAdminOrAbove">
-        <router-link to="/team/booking/wishes" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('navWishes') }}</router-link>
-        <router-link to="/team/booking/venues" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('navVenues') }}</router-link>
-        <router-link to="/team/booking/contacts" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('navContacts') }}</router-link>
-        <router-link to="/team/booking/data" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('navData') }}</router-link>
+        <router-link to="/team/booking/venues" class="bhq-btn" @click="mobileDrawerOpen = false">⌂ {{ bt('navVenues') }}</router-link>
+        <router-link to="/team/booking/contacts" class="bhq-btn" @click="mobileDrawerOpen = false">♧ {{ bt('navContacts') }}</router-link>
+        <router-link to="/team/booking/windows" class="bhq-btn" @click="mobileDrawerOpen = false">▤ {{ bt('navWindows') }}</router-link>
+        <router-link to="/team/booking/data" class="bhq-btn" @click="mobileDrawerOpen = false">⇩ {{ bt('navData') }}</router-link>
         <router-link to="/admin" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('switchToAdmin') }}</router-link>
       </template>
       <button v-if="!bookingStore.isImpersonating" type="button" class="bhq-btn" @click="mobileDrawerOpen = false; openPasswordModal()">
@@ -191,7 +252,13 @@ const bookingStore = useBookingStore()
 const appStore = useAppStore()
 
 const mobileDrawerOpen = ref(false)
+const quickMenuOpen = ref(false)
 const passwordModalOpen = ref(false)
+
+function quickNavigate(path, query) {
+  quickMenuOpen.value = false
+  router.push({ path, query: { ...query, _t: String(Date.now()) } })
+}
 const pwSubmitting = ref(false)
 const pwError = ref('')
 const pwForm = ref({ currentPassword: '', newPassword: '', confirmPassword: '' })

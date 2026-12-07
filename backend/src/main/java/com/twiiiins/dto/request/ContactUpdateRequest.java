@@ -22,6 +22,8 @@ public class ContactUpdateRequest {
 
     @PositiveOrZero
     private Integer displayOrder;
+
+    private Long version;
 }
 
 

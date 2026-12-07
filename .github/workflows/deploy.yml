@@ -8,6 +8,7 @@ on:
     paths-ignore:
       - 'README.md'
       - 'assets/**'
+      - 'docs/**'
 
 permissions:
   contents: read
@@ -168,7 +169,18 @@ jobs:
           echo "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
-          trap 'rm -f ~/.ssh/deploy_key .env frontend-dist.tar.gz' EXIT
+          deploy_host="$EC2_USER@$EC2_HOST"
+          ssh_options=(
+            -i "$HOME/.ssh/deploy_key"
+            -o ControlMaster=auto
+            -o ControlPersist=120
+            -o "ControlPath=$HOME/.ssh/twiiiins-deploy-%C"
+          )
+          cleanup() {
+            ssh "${ssh_options[@]}" -O exit "$deploy_host" >/dev/null 2>&1 || true
+            rm -f ~/.ssh/deploy_key .env frontend-dist.tar.gz
+          }
+          trap cleanup EXIT
 
           test -s frontend/dist/index.html
           tar -C frontend/dist -czf frontend-dist.tar.gz .
@@ -200,15 +212,15 @@ jobs:
           target.chmod(0o600)
           PYENV
 
-          echo "=== Prepare remote deployment directory ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'ENDSSH'
+          echo "=== Prepare remote deployment directory and snapshot previous release ==="
+          ssh "${ssh_options[@]}" "$deploy_host" << 'ENDSSH'
             set -e
             TARGET_DIR="$HOME/twiiiins/Twiiiins"
 
             echo "=== Disk usage ==="
             df -h
 
-            mkdir -p "$TARGET_DIR/frontend/dist"
+            mkdir -p "$TARGET_DIR/frontend/releases"
             mkdir -p "$TARGET_DIR/aws/nginx"
             mkdir -p "$TARGET_DIR/scripts"
             mkdir -p "$TARGET_DIR/uploads"
@@ -216,38 +228,74 @@ jobs:
             mkdir -p "$TARGET_DIR/db_data"
             chmod 777 "$TARGET_DIR/uploads" 2>/dev/null || true
             chmod 777 "$TARGET_DIR/private_backups" 2>/dev/null || true
+
+            # Migrate legacy non-symlink frontend/dist into releases/legacy on first atomic deploy
+            if [ -d "$TARGET_DIR/frontend/dist" ] && [ ! -L "$TARGET_DIR/frontend/dist" ]; then
+              rm -rf "$TARGET_DIR/frontend/releases/legacy"
+              mv "$TARGET_DIR/frontend/dist" "$TARGET_DIR/frontend/releases/legacy"
+              ln -sfn "$TARGET_DIR/frontend/releases/legacy" "$TARGET_DIR/frontend/dist"
+            fi
+
+            # Record previous known-good frontend release and backend image for rollback
+            prev_fe=""
+            if [ -L "$TARGET_DIR/frontend/dist" ]; then
+              prev_fe="$(readlink -f "$TARGET_DIR/frontend/dist" || true)"
+            fi
+            prev_be_tag=""
+            if [ -f "$TARGET_DIR/.env" ]; then
+              prev_be_tag="$(grep -E '^BACKEND_IMAGE_TAG=' "$TARGET_DIR/.env" | tail -n 1 | cut -d= -f2- | tr -d '"' || true)"
+            fi
+            prev_be_image="$(docker inspect --format='{{.Config.Image}}' twiiiins-backend 2>/dev/null || true)"
+            if [ -n "$prev_be_image" ]; then
+              docker tag "$prev_be_image" twiiiins-backend:prev 2>/dev/null || true
+            fi
+            printf 'PREV_FRONTEND_RELEASE=%s\nPREV_BACKEND_IMAGE_TAG=%s\n' "$prev_fe" "$prev_be_tag" > "$TARGET_DIR/.rollback_state"
+            chmod 600 "$TARGET_DIR/.rollback_state"
           ENDSSH
 
           echo "=== Log in to GHCR on remote host ==="
-          echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh "${ssh_options[@]}" "$deploy_host" \
             "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
 
           echo "=== Transfer deployment files ==="
-          scp -i ~/.ssh/deploy_key .env "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/"
-          scp -i ~/.ssh/deploy_key docker-compose.yml "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/"
-          scp -i ~/.ssh/deploy_key frontend-dist.tar.gz "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/frontend-dist.tar.gz"
-          scp -i ~/.ssh/deploy_key aws/nginx/nginx.conf "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/aws/nginx/nginx.conf"
-          scp -i ~/.ssh/deploy_key aws/init-letsencrypt.sh "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/aws/init-letsencrypt.sh"
-          scp -r -i ~/.ssh/deploy_key scripts "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/" || true
-          scp -i ~/.ssh/deploy_key scripts/migrate-newsletter.sql "$EC2_USER@$EC2_HOST:~/twiiiins/Twiiiins/scripts/"
+          scp "${ssh_options[@]}" .env docker-compose.yml frontend-dist.tar.gz "$deploy_host:~/twiiiins/Twiiiins/"
+          scp "${ssh_options[@]}" aws/nginx/nginx.conf "$deploy_host:~/twiiiins/Twiiiins/aws/nginx/nginx.conf"
+          scp "${ssh_options[@]}" aws/init-letsencrypt.sh "$deploy_host:~/twiiiins/Twiiiins/aws/init-letsencrypt.sh"
+          scp -r "${ssh_options[@]}" scripts "$deploy_host:~/twiiiins/Twiiiins/" || true
+          scp "${ssh_options[@]}" scripts/migrate-newsletter.sql scripts/migrate-translations.sql scripts/migrate-booking.sql scripts/migrate-optimistic-locking.sql "$deploy_host:~/twiiiins/Twiiiins/scripts/"
 
-          echo "=== Install frontend artifact on remote host ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'ENDSSH'
+          echo "=== Install frontend artifact atomically on remote host ==="
+          ssh "${ssh_options[@]}" "$deploy_host" "RELEASE_ID='$BACKEND_IMAGE_TAG' bash -s" << 'ENDSSH'
             set -e
             TARGET_DIR="$HOME/twiiiins/Twiiiins"
+            RELEASE_DIR="$TARGET_DIR/frontend/releases/$RELEASE_ID"
 
-            rm -rf "$TARGET_DIR/frontend/dist"
-            mkdir -p "$TARGET_DIR/frontend/dist"
-            tar -xzf "$TARGET_DIR/frontend-dist.tar.gz" -C "$TARGET_DIR/frontend/dist"
+            rm -rf "$RELEASE_DIR"
+            mkdir -p "$RELEASE_DIR"
+            tar -xzf "$TARGET_DIR/frontend-dist.tar.gz" -C "$RELEASE_DIR"
             rm -f "$TARGET_DIR/frontend-dist.tar.gz"
 
-            test -s "$TARGET_DIR/frontend/dist/index.html"
+            test -s "$RELEASE_DIR/index.html"
+            ln -sfn "$RELEASE_DIR" "$TARGET_DIR/frontend/dist.next"
+            mv -Tf "$TARGET_DIR/frontend/dist.next" "$TARGET_DIR/frontend/dist"
+
+            # Keep latest 3 frontend releases (and never prune the active previous release)
+            prev_fe=""
+            if [ -f "$TARGET_DIR/.rollback_state" ]; then
+              prev_fe="$(grep -E '^PREV_FRONTEND_RELEASE=' "$TARGET_DIR/.rollback_state" | cut -d= -f2- || true)"
+            fi
+            ls -1dt "$TARGET_DIR/frontend/releases"/* 2>/dev/null | tail -n +4 | while read -r old_dir; do
+              if [ "$old_dir" != "$RELEASE_DIR" ] && [ "$old_dir" != "$prev_fe" ]; then
+                rm -rf "$old_dir"
+              fi
+            done
+
             echo "=== Remote frontend files ==="
-            find "$TARGET_DIR/frontend/dist" -maxdepth 2 -type f | head -n 20
+            find "$TARGET_DIR/frontend/dist/" -maxdepth 2 -type f | head -n 20
           ENDSSH
 
           echo "=== Pull backend image and update services ==="
-          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'EOF'
+          ssh "${ssh_options[@]}" "$deploy_host" << 'EOF'
             set -e
             cd ~/twiiiins/Twiiiins
 
@@ -260,10 +308,11 @@ jobs:
             backup_file="backups/pre-newsletter-$(date -u +%Y%m%dT%H%M%SZ).sql"
             docker compose exec -T --interactive=false db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction --no-tablespaces "$MYSQL_DATABASE"' > "$backup_file"
             test -s "$backup_file"
-            echo "=== Migrate database schemas ==="
+            echo "=== Run additive schema migrations ==="
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-newsletter.sql
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-translations.sql
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-booking.sql
+            docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"' < scripts/migrate-optimistic-locking.sql
             echo "=== Restart services ==="
             docker compose up -d backend
             docker compose up -d --force-recreate nginx
@@ -309,12 +358,43 @@ jobs:
             docker logs twiiiins-backend 2>&1 | tail -n 50 || echo "Container not running..."
           EOF
 
-          echo "=== Public site smoke test ==="
-          curl -fsSL --retry 5 --retry-delay 5 https://twiiiins.com/index.html | grep -q '<div id="app"></div>'
-          curl -fsSL --retry 5 --retry-delay 5 https://twiiiins.com/ | grep -q '<div id="app"></div>'
-          curl -fsSIL --retry 5 --retry-delay 5 https://twiiiins.com/Website_logo.jpg
-          curl -fsS --retry 5 --retry-delay 5 https://twiiiins.com/health
-          python3 scripts/site-smoke.py https://twiiiins.com
+          rollback_remote() {
+            echo "::warning::Post-deploy verification failed — triggering automatic rollback on OCI host"
+            ssh "${ssh_options[@]}" "$deploy_host" << 'ENDROLLBACK'
+              set -e
+              cd ~/twiiiins/Twiiiins
+              if [ ! -f .rollback_state ]; then
+                echo "No .rollback_state found; cannot rollback automatically."
+                exit 1
+              fi
+              # shellcheck disable=SC1091
+              source .rollback_state
+              if [ -n "${PREV_FRONTEND_RELEASE:-}" ] && [ -d "$PREV_FRONTEND_RELEASE" ]; then
+                ln -sfn "$PREV_FRONTEND_RELEASE" "$PWD/frontend/dist.rollback"
+                mv -Tf "$PWD/frontend/dist.rollback" "$PWD/frontend/dist"
+              fi
+              if [ -n "${PREV_BACKEND_IMAGE_TAG:-}" ]; then
+                sed -i "s|^BACKEND_IMAGE_TAG=.*|BACKEND_IMAGE_TAG=\"${PREV_BACKEND_IMAGE_TAG}\"|" .env
+              fi
+              docker compose up -d backend
+              docker compose up -d --force-recreate nginx
+              docker compose exec -T --interactive=false nginx nginx -s reload
+              echo "=== Rollback completed to frontend=${PREV_FRONTEND_RELEASE:-none}, backend=${PREV_BACKEND_IMAGE_TAG:-none} ==="
+          ENDROLLBACK
+          }
+
+          echo "=== Public site smoke test & 3-minute auto-rollback monitor ==="
+          if ! (
+            curl -fsSL --retry 5 --retry-delay 5 https://twiiiins.com/index.html | grep -q '<div id="app"></div>' &&
+            curl -fsSL --retry 5 --retry-delay 5 https://twiiiins.com/ | grep -q '<div id="app"></div>' &&
+            curl -fsSIL --retry 5 --retry-delay 5 https://twiiiins.com/Website_logo.jpg &&
+            curl -fsS --retry 5 --retry-delay 5 https://twiiiins.com/health &&
+            python3 scripts/site-smoke.py https://twiiiins.com &&
+            python3 scripts/post-deploy-monitor.py https://twiiiins.com --duration 180 --interval 15 --max-consecutive-failures 3 --max-5xx 5
+          ); then
+            rollback_remote
+            exit 1
+          fi
 
       - name: Report newsletter readiness separately from site deployment
         env:

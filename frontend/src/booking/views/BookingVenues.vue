@@ -36,7 +36,14 @@
           </tr>
           <tr v-for="v in filtered" :key="v.id">
             <td :data-label="bt('yearLabel')">{{ v.yearLabel || '—' }}</td>
-            <td :data-label="bt('name')"><strong>{{ v.name }}</strong></td>
+            <td :data-label="bt('name')">
+              <strong>{{ v.name }}</strong>
+              <div v-if="safeUrl(v.source)">
+                <a :href="safeUrl(v.source)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
+                  {{ bt('officialLink') }}
+                </a>
+              </div>
+            </td>
             <td :data-label="bt('concertCity')">{{ v.city || '—' }}</td>
             <td :data-label="bt('previousDate')">{{ v.previousDate || '—' }}</td>
             <td :data-label="bt('windowLabel')">{{ v.windowLabel || '—' }}</td>
@@ -103,12 +110,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
+import { safeUrl } from '../insightsUtils'
 
+const route = useRoute()
+const router = useRouter()
 const bookingStore = useBookingStore()
 const items = ref([])
 const search = ref('')
@@ -185,5 +196,16 @@ async function removeItem() {
   }
 }
 
-onMounted(load)
+function checkQueryOpen() {
+  if (route.query.new === '1') {
+    openCreate()
+    router.replace({ path: route.path })
+  }
+}
+
+watch(() => route.query, checkQueryOpen)
+onMounted(() => {
+  load()
+  checkQueryOpen()
+})
 </script>

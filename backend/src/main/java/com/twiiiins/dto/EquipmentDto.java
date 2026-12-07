@@ -12,4 +12,5 @@ public class EquipmentDto {
     private String name;
     private String imageUrl;
     private Integer displayOrder;
+    private Long version;
 }

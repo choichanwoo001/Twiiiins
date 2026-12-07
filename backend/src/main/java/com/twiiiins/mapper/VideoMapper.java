@@ -16,10 +16,12 @@ public interface VideoMapper {
     VideoDto toDto(Video entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Video toEntity(VideoCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(VideoUpdateRequest request, @MappingTarget Video entity);
 }
 
