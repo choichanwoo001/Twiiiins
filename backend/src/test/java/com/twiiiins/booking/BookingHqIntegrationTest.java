@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -314,13 +315,15 @@ class BookingHqIntegrationTest {
                 .andExpect(status().isBadRequest());
         assertEquals(1, dayRepo.count());
 
-        // Valid restore payload with 1 non-empty day + 1 empty 'Not specified' placeholder day
+        // Skip empty placeholders and retain an unspecified day with a note.
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("days", List.of(
                 Map.of("date", "2027-05-23", "status", "Fixed", "title", "Fulda U1", "notes", "Check note", "fixed", true),
+                Map.of("date", "2027-05-25", "status", "Not specified", "availability", "Not specified", "notes", "Keep this note"),
+                Map.of("date", "2027-05-26", "status", "Not specified", "availability", ""),
                 Map.ofEntries(
                         Map.entry("date", "2027-05-24"), Map.entry("status", "Not specified"),
-                        Map.entry("availability", ""), Map.entry("title", ""), Map.entry("city", ""),
+                        Map.entry("availability", "  NOT SPECIFIED  "), Map.entry("title", ""), Map.entry("city", ""),
                         Map.entry("contact", ""), Map.entry("notes", ""),
                         Map.entry("festival", false), Map.entry("private", false),
                         Map.entry("wedding", false), Map.entry("fixed", false), Map.entry("available", false)
@@ -340,10 +343,11 @@ class BookingHqIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsBytes(payload)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.counts.days").value(1)) // empty placeholder skipped!
+                .andExpect(jsonPath("$.data.counts.days").value(2))
                 .andExpect(jsonPath("$.data.counts.history").value(1))
                 .andReturn().getResponse().getContentAsString();
 
+        assertEquals("Keep this note", dayRepo.findById(LocalDate.of(2027, 5, 25)).orElseThrow().getNotes());
         String snapshotFile = json.readTree(restoreRes).path("data").path("snapshotFile").asText();
         assertTrue(Files.exists(tempBackupDir.resolve(snapshotFile)), "Pre-restore snapshot must exist");
         assertTrue(auditLogRepo.findTop100ByOrderByOccurredAtDescIdDesc().stream()
@@ -352,7 +356,7 @@ class BookingHqIntegrationTest {
         // Export returns all 7 restored arrays
         mvc.perform(get("/api/booking/export").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.days.length()").value(1))
+                .andExpect(jsonPath("$.data.days.length()").value(2))
                 .andExpect(jsonPath("$.data.history.length()").value(1))
                 .andExpect(jsonPath("$.data.wishes.length()").value(1))
                 .andExpect(jsonPath("$.data.leads.length()").value(1))

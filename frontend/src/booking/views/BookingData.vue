@@ -332,10 +332,11 @@ async function handleFileSelect(event) {
       }
     }
     const nonEmptyDays = parsed.days.filter((d) => {
-      const st = String(d.status || 'Not specified')
+      const status = String(d.status ?? '').trim().toLowerCase() || 'not specified'
+      const availability = String(d.availability ?? '').trim().toLowerCase()
       const empty =
-        st.toLowerCase() === 'not specified' &&
-        !d.availability && !d.title && !d.city && !d.contact && !d.notes &&
+        status === 'not specified' && (!availability || availability === 'not specified') &&
+        !d.title && !d.city && !d.contact && !d.notes &&
         !d.festival && !d.private && !d.privateEvent && !d.wedding && !d.fixed && !d.available
       return !empty
     }).length
