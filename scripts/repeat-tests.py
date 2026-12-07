@@ -82,10 +82,12 @@ def main():
                 save()
         run('backend-coverage', [sys.executable, 'scripts/check-test-coverage.py', 'backend'], '.', round_dir, row)
 
-    def frontend_checks(round_dir, row):
+    def frontend_build(round_dir, row):
         run('unit', [npm, 'run', 'test:coverage', '--', '--reporter=default', '--reporter=junit', '--outputFile=.cache/unit.xml'], 'frontend', round_dir, row)
         frontend_report('unit', '.cache/unit.xml', round_dir, row)
         run('frontend-build', [npm, 'run', 'build'], 'frontend', round_dir, row)
+
+    def frontend_browser_checks(round_dir, row):
         run('browser', [npm, 'run', 'test:e2e'], 'frontend', round_dir, row)
         frontend_report('browser', '.cache/playwright.xml', round_dir, row)
         run('preview', [npm, 'run', 'test:preview'], 'frontend', round_dir, row)
@@ -100,12 +102,13 @@ def main():
             row = {'number': number, 'steps': [], 'counts': {}}
             summary['rounds'].append(row)
             run('python', [sys.executable, '-m', 'unittest', 'discover', '-s', 'scripts/tests'], '.', round_dir, row)
-            # Separate databases and output trees let the two independent groups run together.
-            # Migrations and real E2E still run serially because they share one Compose project.
             with ThreadPoolExecutor(max_workers=2) as pool:
-                checks = [pool.submit(backend_checks, round_dir, row), pool.submit(frontend_checks, round_dir, row)]
+                checks = [pool.submit(backend_checks, round_dir, row), pool.submit(frontend_build, round_dir, row)]
                 for check in checks:
                     check.result()
+            # Chromium can lose in-flight requests when Testcontainers changes host networking.
+            frontend_browser_checks(round_dir, row)
+            # Migrations and real E2E share one Compose project.
             run('migrations', [sys.executable, 'scripts/test-migrations.py'], '.', round_dir, row)
             run('integration', [sys.executable, 'scripts/test-stack.py', 'run'], '.', round_dir, row)
             frontend_report('integration', '.cache/integration.xml', round_dir, row)
