@@ -12,7 +12,7 @@
 - 기존 `users`·`/login`·`AdminSession` 체계를 3단계 역할(`SUPER_ADMIN` / `ADMIN` / `BOOKING`) 기반으로 확장
 - 로그인 유지(Remember me: 30일, 기본 8시간) 및 `SUPER_ADMIN` 전용 계정 조회·비밀번호 초기화·대리 전환(Impersonation)
 - `/team/booking/*` 독립 전체화면 레이아웃(Vue 3 지연 로딩 chunk, `.booking-hq` 스타일 격리, `EN / DE / 한국어`, 모바일 320/390px 대응)
-- 공개 테이블(`concerts`, `contacts`)과 완전 분리된 정규화 7개 `booking_*` 테이블 + `booking_audit_logs`
+- 공개 테이블(`concerts`, `contacts`)과 완전 분리된 업무 테이블 7개, 감사 로그, 일정 알림과 동시 저장용 잠금 테이블
 - `booking_days` 희소 저장 + 실제 그레고리력(윤년·28/29/30/31일) 기반 2028+ 달력 일반화
 - 레코드 단위 `@Version` 낙관적 잠금(`409 Conflict` + 최신 레코드 복구 UX)
 - `SUPER_ADMIN` 전체 JSON 복원 3중 안전장치 및 `seed-data.json` 배포 후 1회 적재
@@ -57,7 +57,7 @@
 
 ## 3. MySQL 데이터 모델 및 API 계약 (`ADR-0010`)
 
-### 3.1 전용 테이블 8개 (공개 `concerts`·`contacts`와 완전 분리)
+### 3.1 전용 테이블 10개 (공개 `concerts`·`contacts`와 완전 분리)
 모든 편집 테이블은 `version BIGINT NOT NULL DEFAULT 0` (`@Version`), `updated_by VARCHAR(100)`, `updated_at TIMESTAMP`를 공통으로 갖는다.
 
 1. **`booking_days`** (가용 달력 — 희소 저장):
@@ -79,6 +79,11 @@
 8. **`booking_audit_logs`** (변경 이력 감사 로그):
    - 컬럼: `id`, `occurred_at`, `actor_username`, `effective_username`, `action` (`CREATE`/`UPDATE`/`DELETE`/`RESTORE`/`IMPERSONATE_START`/`IMPERSONATE_END`), `entity_type`, `entity_id`, `before_json`, `after_json`
 
+9. **`booking_notifications`** — 일정 변경 시 활성 수신자별로 생성하는 요약과 읽음 상태. 비공개 자료와 감사 로그 원문은 포함하지 않는다.
+10. **`booking_schedule_lock`** — 날짜가 비어 있어도 공연·날짜 저장과 복원 요청의 검사 및 쓰기를 순서대로 처리하기 위한 단일 잠금 행.
+
+기존 7개 업무 배열의 JSON 형식은 유지한다. 새 두 테이블은 전체 MySQL 백업에 포함되며 앱의 JSON 복원은 과거 알림을 생성하지 않는다. [일정 공유 흐름과 검증 기준](./booking-hq-collaboration-plan.md)
+
 ### 3.2 REST API 계약 (`/api/booking/**`)
 
 | 경로 | 허용 역할 | 동작 |
@@ -87,7 +92,11 @@
 | `GET /api/booking/days?year=YYYY` (또는 `from`, `to`) | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 기간 내 기록된 날짜 목록 |
 | `PUT /api/booking/days/{yyyy-MM-dd}` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 날짜 상태·메모 upsert (`version` 검증, 충돌 시 `409`) |
 | `DELETE /api/booking/days/{yyyy-MM-dd}` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 해당 날짜 기록 삭제(`Not specified`로 비우기) |
-| `GET/POST/PUT/DELETE /api/booking/concerts/**` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 부킹 공연 CRUD (`@Version` 409) |
+| `POST /api/booking/days/range/preview` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 시작일과 종료일을 포함한 1~366일의 날짜·상태·버전 조회. 요청 필드는 `from`, `to`, `status` |
+| `POST /api/booking/days/range` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 위 요청에 미리보기 결과를 `preview`로 전달. 미정일만 변경하며 충돌 시 전체 중단 후 최신 목록과 409 반환 |
+| `GET/POST/PUT/DELETE /api/booking/concerts/**` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 부킹 공연 CRUD. 겹침은 409 `CONCERT_OVERLAP`과 공연 요약 목록을 반환한다. 사용자가 확인한 목록을 `acknowledged`로 보내 재검사한다. 편집 버전 충돌은 별도 처리한다. |
+| `GET /api/booking/notifications` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 본인의 최신 알림 30건과 전체 미읽음 수 |
+| `PUT /api/booking/notifications/{id}/read` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 본인의 알림만 읽음 처리. `all=true`이면 해당 ID까지 처리하며 대리 로그인 중에는 금지 |
 | `GET/POST/PUT/DELETE /api/booking/windows/**` | `BOOKING`, `ADMIN`, `SUPER_ADMIN` | 투어 구간 CRUD (`@Version` 409) |
 | `GET/POST/PUT/DELETE /api/booking/wishes/**` | `ADMIN`, `SUPER_ADMIN` | 위시 공연 CRUD (`BOOKING`은 `403`) |
 | `GET/POST/PUT/DELETE /api/booking/leads/**` | `ADMIN`, `SUPER_ADMIN` | 페스티벌 리드 CRUD (`BOOKING`은 `403`) |

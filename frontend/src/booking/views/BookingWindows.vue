@@ -7,17 +7,18 @@
         <p>{{ bt('windowsSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
-        <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate" data-testid="add-window-btn">
+        <button type="button" class="bhq-btn bhq-btn-primary" :disabled="locked" @click="openCreate" data-testid="add-window-btn">
           + {{ bt('addWindow') }}
         </button>
       </div>
     </div>
+    <ScheduleStatus />
 
-    <div class="bhq-filterbar">
+    <div v-if="snapshot" class="bhq-filterbar">
       <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
     </div>
 
-    <div class="bhq-table-wrap">
+    <div v-if="snapshot" class="bhq-table-wrap">
       <table class="bhq-table">
         <thead>
           <tr>
@@ -44,7 +45,7 @@
             <td :data-label="bt('windowArea')">{{ item.area || '—' }}</td>
             <td :data-label="bt('windowAction')">{{ item.action || '—' }}</td>
             <td>
-              <button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(item)">{{ bt('edit') }}</button>
+              <button type="button" class="bhq-btn bhq-btn-sm" :disabled="locked" @click="openEdit(item)">{{ bt('edit') }}</button>
             </td>
           </tr>
         </tbody>
@@ -59,6 +60,7 @@
         </div>
         <form @submit.prevent="save">
           <div class="bhq-modal-body">
+            <ScheduleStatus inline />
             <ConflictBanner
               :visible="Boolean(conflictLatest)"
               @load-latest="applyConflictLatest"
@@ -99,13 +101,13 @@
           </div>
           <div class="bhq-modal-foot">
             <div>
-              <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving" @click="removeItem">
+              <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving || locked" @click="removeItem">
                 {{ bt('delete') }}
               </button>
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="bhq-btn" @click="closeModal">{{ bt('cancel') }}</button>
-              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving" data-testid="window-save-btn">
+              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked" data-testid="window-save-btn">
                 {{ bt('save') }}
               </button>
             </div>
@@ -117,7 +119,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import ScheduleStatus from '../components/ScheduleStatus.vue'
+import { ref, computed, watch } from 'vue'
+import { readSchedule, useScheduleRefresh } from '../useScheduleRefresh'
 import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt } from '../i18n'
@@ -128,7 +132,8 @@ import { statusPillClass } from '../calendarUtils'
 const route = useRoute()
 const router = useRouter()
 const bookingStore = useBookingStore()
-const items = ref([])
+const { snapshot, locked, refresh: load } = useScheduleRefresh(() => readSchedule('windows'))
+const items = computed(() => snapshot.value || [])
 const search = ref('')
 const modalOpen = ref(false)
 const editingId = ref(null)
@@ -148,15 +153,6 @@ const filtered = computed(() => {
       .some((v) => String(v || '').toLowerCase().includes(q))
   )
 })
-
-async function load() {
-  try {
-    const res = await apiClient.get('/booking/windows', { handleErrorLocally: true })
-    items.value = res.data?.data || []
-  } catch {
-    items.value = []
-  }
-}
 
 function openCreate() {
   editingId.value = null
@@ -198,6 +194,7 @@ function applyConflictLatest() {
 }
 
 async function save() {
+  if (locked.value) return
   saving.value = true
   conflictLatest.value = null
   try {
@@ -221,6 +218,7 @@ async function save() {
 }
 
 async function removeItem() {
+  if (locked.value) return
   if (!editingId.value) return
   saving.value = true
   try {
@@ -249,9 +247,7 @@ function checkQueryOpen() {
   }
 }
 
-watch(() => route.query, checkQueryOpen)
-onMounted(() => {
-  load()
-  checkQueryOpen()
-})
+watch([() => route.query, locked], () => {
+  if (!locked.value) checkQueryOpen()
+}, { flush: 'post' })
 </script>

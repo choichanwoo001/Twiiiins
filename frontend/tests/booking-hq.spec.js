@@ -92,6 +92,10 @@ function mockBookingApi(page, initialUser) {
           })
         }
 
+        if (path === '/api/booking/notifications') {
+          return route.fulfill({ json: { success: true, data: { unread: 0, items: [] } } })
+        }
+
         if (path === '/api/booking/overview') {
           const overview = {
             year: 2027,
@@ -192,6 +196,20 @@ test('BOOKING role redirects to /team/booking/overview, blocks private URLs, and
   expect(overflow).toBeLessThanOrEqual(0)
 })
 
+test('concert list opens the shared editor without a calendar draft', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  await page.goto('/team/booking/concerts')
+  await page.getByTestId('add-concert-btn').click()
+  await page.locator('#bc-date').fill('2028-08-18')
+  await page.locator('#bc-title').fill('Summer show')
+  await expect(page.locator('#bc-date')).toBeEditable()
+  const posting = page.waitForRequest(req => req.url().endsWith('/api/booking/concerts') && req.method() === 'POST')
+  await page.getByTestId('concert-save-btn').click()
+  expect((await posting).postDataJSON()).not.toHaveProperty('calendarDay')
+  await expect(page.getByTestId('concert-modal')).toHaveCount(0)
+})
+
 test('restore preview skips empty prototype dates and keeps notes', async ({ page }) => {
   const api = mockBookingApi(page, { username: 'chanwoo', role: 'SUPER_ADMIN', actorUsername: 'chanwoo', impersonating: false })
   await api.attach()
@@ -248,6 +266,18 @@ test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, swi
   await page.getByTestId('conflict-load-latest-btn').click()
   await expect(page.locator('#day-title')).toHaveValue('Server Newer Title')
   await page.getByTestId('day-save-btn').click()
+  await expect(page.locator('#bc-date')).toHaveValue('2028-02-29')
+  await expect(page.locator('#bc-title')).toHaveValue('Server Newer Title')
+  await expect(page.locator('#bc-city')).toHaveValue('Vienna')
+  await page.locator('.bhq-modal-head button').click()
+  await expect(page.locator('#day-title')).toHaveValue('Server Newer Title')
+  await page.getByTestId('day-save-btn').click()
+  const posting = page.waitForRequest(req => req.url().endsWith('/api/booking/concerts') && req.method() === 'POST')
+  await page.getByTestId('concert-save-btn').click()
+  expect((await posting).postDataJSON()).toMatchObject({
+    date: '2028-02-29', title: 'Server Newer Title', calendarDay: { version: 2, status: 'Fixed' }
+  })
+  await expect(page.getByTestId('concert-modal')).toHaveCount(0)
   await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
 
   // Impersonation banner & return flow (visible on desktop topbar)
@@ -257,4 +287,198 @@ test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, swi
     await page.getByTestId('impersonate-exit-btn').click()
     await expect(page.getByTestId('impersonation-banner')).toHaveCount(0)
   }
+})
+
+test('schedule failures preserve the last successful calendar and pending edits', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let fail = true
+  let title = 'First concert'
+  await page.route('**/api/booking/concerts', route => fail
+    ? route.fulfill({ status: 503, json: { success: false } })
+    : route.fulfill({ json: { success: true, data: [{ id: 1, date: '2027-01-15', title }] } }))
+  await page.goto('/team/booking/calendar')
+  const banner = page.locator('.schedule-status').first()
+  const retry = banner.getByTestId('schedule-refresh')
+  const cell = page.locator('[data-date="2027-01-15"]')
+  await expect(banner.getByRole('alert')).toBeVisible()
+  await expect(cell).toHaveCount(0)
+  fail = false
+  await retry.click()
+  await expect(cell).toContainText(title)
+  await expect(banner.locator('time')).toBeVisible()
+  fail = true
+  await retry.click()
+  await expect(banner.getByRole('alert')).toBeVisible()
+  await expect(cell).toContainText(title)
+  await expect(cell).toBeDisabled()
+  fail = false
+  await retry.click()
+  await page.locator('[data-date="2027-01-16"]').click()
+  await page.locator('#day-title').fill('My unsaved draft')
+  fail = true
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const modal = page.getByTestId('day-edit-modal')
+  await expect(modal.getByRole('alert')).toBeVisible()
+  await expect(page.getByTestId('day-save-btn')).toBeDisabled()
+  fail = false
+  title = 'Updated concert'
+  await modal.getByTestId('schedule-refresh').click()
+  await expect(cell).toContainText(title)
+  await expect(page.locator('#day-title')).toHaveValue('My unsaved draft')
+  await expect(page.getByTestId('day-save-btn')).toBeEnabled()
+})
+
+test('tab return refreshes concerts without polling or clearing a draft', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let requests = 0
+  await page.route('**/api/booking/concerts', route => {
+    requests++
+    return route.fulfill({ json: { success: true, data: [] } })
+  })
+  await page.clock.install()
+  await page.goto('/team/booking/concerts?new=1')
+  await page.locator('#bc-title').fill('Draft title')
+  await page.clock.fastForward(65000)
+  expect(requests).toBe(1)
+  await page.evaluate(() => {
+    for (const state of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  await expect.poll(() => requests).toBe(2)
+  await expect(page.getByTestId('concert-save-btn')).toBeEnabled()
+  await expect(page.locator('#bc-title')).toHaveValue('Draft title')
+})
+
+test('overview and tour windows distinguish a failed load from an empty result', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const failOnce = route => route.fulfill({ status: 503, json: { success: false } })
+  await page.route('**/api/booking/concerts', failOnce, { times: 1 })
+  await page.goto('/team/booking/overview')
+  const alert = page.locator('.schedule-status [role="alert"]')
+  await expect(alert).toBeVisible()
+  await expect(page.getByTestId('overview-stats')).toHaveCount(0)
+  await page.getByTestId('schedule-refresh').click()
+  await expect(page.getByTestId('overview-stats')).toBeVisible()
+
+  await page.route('**/api/booking/windows', failOnce, { times: 1 })
+  await page.goto('/team/booking/windows?new=1')
+  await expect(alert).toBeVisible()
+  await expect(page.getByTestId('add-window-btn')).toBeDisabled()
+  await expect(page.getByTestId('window-modal')).toHaveCount(0)
+  await page.getByTestId('schedule-refresh').click()
+  await expect(page.getByTestId('window-modal')).toBeVisible()
+})
+
+test('overlap lists confirmed shows, keeps the draft and rechecks changes from the server', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const show = { id: 7, version: 0, title: 'Summer tour', city: 'Bern', date: '2028-08-16', endDate: '2028-08-18' }
+  const submitted = []
+  await page.route('**/api/booking/concerts', route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: { success: true, data: [show, { ...show, id: 8, needsReview: true, title: 'Pending' }] } })
+    }
+    submitted.push(route.request().postDataJSON())
+    if (submitted.length === 1) return route.fulfill({ status: 409, json: {
+      success: false, error: { code: 'CONCERT_OVERLAP' }, data: [{ ...show, city: 'Zurich', version: 1 }]
+    } })
+    return route.fulfill({ json: { success: true, data: {} } })
+  })
+  await page.goto('/team/booking/concerts')
+  await page.getByTestId('add-concert-btn').click()
+  await page.locator('#bc-date').fill('2028-08-18')
+  await page.locator('#bc-title').fill('Evening concert')
+  await page.getByTestId('concert-save-btn').click()
+  const warning = page.getByTestId('overlap-warning')
+  await expect(warning).toContainText('Bern')
+  await expect(warning).not.toContainText('Pending')
+  await page.getByRole('button', { name: 'Go back' }).click()
+  await expect(page.locator('#bc-title')).toHaveValue('Evening concert')
+  expect(submitted).toHaveLength(0)
+  await page.getByTestId('concert-save-btn').click()
+  await page.getByTestId('confirm-overlap').click()
+  await expect(warning).toContainText('Zurich')
+  await page.getByTestId('confirm-overlap').click()
+  await expect(page.getByTestId('concert-modal')).toHaveCount(0)
+  expect(submitted.map(form => form.acknowledged[0].version)).toEqual([0, 1])
+})
+
+test('range shows exclusions and stops on a concurrent change before saving', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const days = Array.from({ length: 15 }, (_, i) => ({
+    date: '2027-08-' + String(i + 1).padStart(2, '0'),
+    status: i < 2 ? 'Fixed' : i === 2 ? 'Hold' : 'Not specified',
+    version: null
+  }))
+  const updates = []
+  await page.route('**/api/booking/days/range/preview', route =>
+    route.fulfill({ json: { success: true, data: days } }))
+  await page.route('**/api/booking/days/range', route => {
+    updates.push(route.request().postDataJSON())
+    if (updates.length === 1) {
+      days[4].status = 'Blocked'
+      return route.fulfill({ status: 409, json: { success: false, data: days, error: { code: 'VERSION_CONFLICT' } } })
+    }
+    return route.fulfill({ json: { success: true, data: 11 } })
+  })
+  await page.goto('/team/booking/calendar')
+  await page.getByRole('button', { name: '한국어', exact: true }).click()
+  await page.getByTestId('range-open').click()
+  await expect(page.getByTestId('range-modal')).toContainText('미정인 날만')
+  await page.locator('#range-from').fill('2027-08-01')
+  await page.locator('#range-to').fill('2027-08-15')
+  await page.getByTestId('range-submit').click()
+  const summary = page.getByTestId('range-summary')
+  await expect(summary).toContainText('12 / 15')
+  await expect(summary).toContainText('2027-08-03')
+  expect(updates).toHaveLength(0)
+  await page.getByTestId('range-submit').click()
+  await expect(summary).toContainText('11 / 15')
+  await expect(summary.getByRole('alert')).toContainText('2027-08-05')
+  await page.getByTestId('range-submit').click()
+  await expect(page.getByTestId('range-modal')).toHaveCount(0)
+  expect(updates[1].preview[4].status).toBe('Blocked')
+  await expect(page.getByTestId('cal-heading')).toHaveText('2027-08')
+})
+
+test('inbox reads only the selected alert and opens the right calendar date', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const reads = []
+  const item = { id: 9, kind: 'AVAILABILITY', status: 'Open', startDate: '2028-02-29', endDate: '2028-03-10',
+    changedDays: 8, author: 'Linus', occurredAt: '2027-01-01T09:00:00Z' }
+  await page.route('**/api/booking/notifications**', route => {
+    if (route.request().method() === 'PUT') {
+      reads.push(route.request().url())
+      return route.fulfill({ json: { success: true } })
+    }
+    return route.fulfill({ json: { success: true, data: { unread: 2 - reads.length,
+      items: [{ ...item, seen: reads.length > 0 }, { ...item, id: 7, kind: 'DELETED', title: 'Afternoon show', seen: reads.length > 1 }] } } })
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/team/booking/overview')
+  await page.getByTestId('inbox-toggle').click()
+  const panel = page.getByTestId('inbox-panel')
+  await expect(panel).toContainText('Linus')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  await panel.getByText('Availability updated').click()
+  await expect(page.getByTestId('cal-heading')).toHaveText('2028-02')
+  await expect(page.locator('[data-date="2028-02-29"]')).toHaveClass(/notice-date/)
+  expect(reads[0]).toContain('/9/read?all=false')
+  await page.getByTestId('inbox-toggle').click()
+  await page.getByTestId('read-all').click()
+  await expect(page.getByTestId('read-all')).toHaveCount(0)
+  expect(reads[1]).toContain('/9/read?all=true')
+  await panel.getByText(/Afternoon show/).click()
+  await expect(panel).toBeVisible()
+  await page.getByTestId('inbox-toggle').click()
+  await page.getByRole('button', { name: 'DE', exact: true }).click()
+  await page.getByTestId('inbox-toggle').click()
+  await expect(panel).toContainText('Konzert gelöscht')
 })

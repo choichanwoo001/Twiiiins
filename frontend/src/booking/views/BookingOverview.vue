@@ -13,6 +13,7 @@
         <router-link to="/team/booking/calendar" class="bhq-btn">{{ bt('viewCalendar') }}</router-link>
       </div>
     </div>
+    <ScheduleStatus />
 
     <!-- Prototype-matched Hero Band -->
     <section class="bhq-hero-band" data-testid="overview-hero">
@@ -23,15 +24,13 @@
         <p class="bhq-hero-sub">{{ bt('heroSub') }}</p>
       </div>
       <div class="bhq-hero-action">
-        <router-link :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary">
+        <router-link v-if="!locked" :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary">
           ＋ {{ bt('addShow') }}
         </router-link>
       </div>
     </section>
 
-    <div v-if="loading" class="bhq-panel">{{ bt('loading') }}</div>
-
-    <template v-else-if="data">
+    <template v-if="data">
       <!-- Core Planning KPI Stats (4 cards, first highlighted) -->
       <div class="bhq-stats-grid" data-testid="overview-stats">
         <div class="bhq-stat-card highlight">
@@ -185,16 +184,23 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import apiClient from '../../api/axios'
+import ScheduleStatus from '../components/ScheduleStatus.vue'
+import { ref, computed } from 'vue'
+import { readSchedule, useScheduleRefresh } from '../useScheduleRefresh'
 import { bt } from '../i18n'
 import ShowInsightsPanel from '../components/ShowInsightsPanel.vue'
 import { formatDateTile } from '../insightsUtils'
 
 const year = ref(2027)
-const loading = ref(true)
-const data = ref(null)
-const concerts = ref([])
+const { snapshot, locked } = useScheduleRefresh(async () => {
+  const [overview, concerts] = await Promise.all([
+    readSchedule('overview', { year: year.value }),
+    readSchedule('concerts')
+  ])
+  return { overview, concerts }
+}, year)
+const data = computed(() => snapshot.value?.overview)
+const concerts = computed(() => snapshot.value?.concerts || [])
 
 const yearlyRows = computed(() => {
   const map = data.value?.byYear || {}
@@ -207,23 +213,4 @@ const yearlyRows = computed(() => {
   }))
 })
 
-async function load() {
-  loading.value = true
-  try {
-    const [overviewRes, concertsRes] = await Promise.all([
-      apiClient.get('/booking/overview', { params: { year: year.value }, handleErrorLocally: true }),
-      apiClient.get('/booking/concerts', { handleErrorLocally: true }).catch(() => ({ data: { data: [] } }))
-    ])
-    data.value = overviewRes.data?.data || null
-    concerts.value = concertsRes.data?.data || []
-  } catch {
-    data.value = null
-    concerts.value = []
-  } finally {
-    loading.value = false
-  }
-}
-
-watch(year, load)
-onMounted(load)
 </script>
