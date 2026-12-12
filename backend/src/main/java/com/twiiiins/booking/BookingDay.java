@@ -50,6 +50,29 @@ public class BookingDay {
     @Column(nullable = false)
     private boolean available;
 
+    // Older backups and existing rows can have conflicting status and flags.
+    String effectiveStatus() {
+        return resolveStatus(status, fixed, available);
+    }
+
+    void applyStatus(String value, boolean fixedFlag, boolean availableFlag) {
+        status = resolveStatus(value, fixedFlag, availableFlag);
+        fixed = "Fixed".equals(status);
+        available = isOpenStatus(status);
+    }
+
+    private static String resolveStatus(String value, boolean fixedFlag, boolean availableFlag) {
+        String status = value == null || value.isBlank() ? "Not specified" : value.trim();
+        if (fixedFlag || "Fixed".equalsIgnoreCase(status)) return "Fixed";
+        if (availableFlag && "Not specified".equalsIgnoreCase(status)) return "Open";
+        return status;
+    }
+
+    static boolean isOpenStatus(String status) {
+        return "Open".equalsIgnoreCase(status) || "Tour open".equalsIgnoreCase(status)
+                || "Festival target".equalsIgnoreCase(status);
+    }
+
     @Version
     @Column(nullable = false)
     private Long version = 0L;

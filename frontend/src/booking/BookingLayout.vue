@@ -110,6 +110,8 @@
               <button type="button" :class="{ active: bookingLang === 'ko' }" @click="setBookingLang('ko')">한국어</button>
             </div>
 
+            <ScheduleNotifications :key="bookingStore.currentUser.username" ref="inbox" />
+
             <!-- Quick Add Menu (role-scoped) -->
             <div class="bhq-quick-wrap">
               <button
@@ -237,8 +239,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ScheduleNotifications from './components/ScheduleNotifications.vue'
 import './booking.css'
 import { bookingLang, setBookingLang, bt } from './i18n'
 import { useBookingStore } from './useBookingStore'
@@ -251,6 +254,8 @@ const router = useRouter()
 const bookingStore = useBookingStore()
 const appStore = useAppStore()
 
+const inbox = ref(null)
+provide('refreshBookingInbox', () => inbox.value?.refresh())
 const mobileDrawerOpen = ref(false)
 const quickMenuOpen = ref(false)
 const passwordModalOpen = ref(false)

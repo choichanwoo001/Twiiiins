@@ -65,6 +65,7 @@ class BookingHqIntegrationTest {
     @Autowired BookingVenueRepository venueRepo;
     @Autowired BookingContactRepository bookingContactRepo;
     @Autowired BookingAuditLogRepository auditLogRepo;
+    @Autowired BookingNotificationRepository inbox;
     @Autowired ConcertRepository publicConcertRepo;
     @Autowired ContactRepository publicContactRepo;
 
@@ -72,8 +73,176 @@ class BookingHqIntegrationTest {
     String adminToken;
     String bookingToken;
 
+    @Test
+    void concertChangesReconcileSharedDatesAndKeepCalendarNotes() throws Exception {
+        String token = "Bearer " + bookingToken;
+        LocalDate first = LocalDate.of(2028, 7, 15);
+        String path = "/api/booking/concerts";
+        JsonNode show = json.readTree(mvc.perform(post(path).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date", first.toString(), "endDate", "2028-07-16",
+                        "title", "Festival", "calendarDay", Map.of("contact", "Organizer")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+        BookingDay day = dayRepo.findById(first).orElseThrow();
+        assertTrue(day.isFixed());
+        assertEquals("Organizer", day.getContact());
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date", first.toString(), "title", "Stale draft",
+                        "calendarDay", Map.of("version", 999)))))
+                .andExpect(status().isConflict());
+        assertEquals(1, bookingConcertRepo.count());
+        assertTrue(dayRepo.findById(first.plusDays(1)).orElseThrow().isFixed());
+        mvc.perform(put("/api/booking/days/" + first).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("version", day.getVersion(), "status", "Open"))))
+                .andExpect(status().isBadRequest());
+        var second = new HashMap<String, Object>(Map.of("date", "2028-07-16", "title", "Second"));
+        var warning = mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(second))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONCERT_OVERLAP"))
+                .andExpect(jsonPath("$.data[0].title").value("Festival"))
+                .andReturn().getResponse();
+        var acknowledged = json.readTree(warning.getContentAsByteArray()).get("data");
+        second.put("acknowledged", acknowledged);
+        var oldData = acknowledged.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) oldData.get(0)).put("version", 999);
+        var stale = new HashMap<>(second);
+        stale.put("acknowledged", oldData);
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(stale))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONCERT_OVERLAP"));
+        assertEquals(1, bookingConcertRepo.count());
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(second))).andExpect(status().isOk());
+        String item = path + "/" + show.path("id").asLong();
+        mvc.perform(put(item).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date", "2028-07-17", "title", "Moved",
+                        "version", show.path("version").asLong())))).andExpect(status().isOk());
+        assertEquals("Check", dayRepo.findById(first).orElseThrow().getStatus());
+        assertTrue(dayRepo.findById(first.plusDays(1)).orElseThrow().isFixed());
+        assertTrue(dayRepo.findById(first.plusDays(2)).orElseThrow().isFixed());
+        mvc.perform(delete(item).header("Authorization", token)).andExpect(status().isOk());
+        assertEquals("Check", dayRepo.findById(first.plusDays(2)).orElseThrow().getStatus());
+        mvc.perform(get("/api/booking/notifications").header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.data.unread").value(4))
+                .andExpect(jsonPath("$.data.items[0].kind").value("DELETED"))
+                .andExpect(jsonPath("$.data.items[1].kind").value("MOVED"))
+                .andExpect(jsonPath("$.data.items[1].previousDate").value(first.toString()))
+                .andExpect(jsonPath("$.data.items[1].previousEnd").value("2028-07-16"));
+    }
+
+    private JsonNode preview(Map<String, Object> range) throws Exception {
+        return json.readTree(mvc.perform(post("/api/booking/days/range/preview")
+                .header("Authorization", "Bearer " + bookingToken).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(range))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).get("data");
+    }
+
+    @Test
+    void rangePreservesNotesAndProtectedDaysAndRetriesAtomically() throws Exception {
+        String token = "Bearer " + bookingToken;
+        String path = "/api/booking/days/range";
+        var range = new HashMap<String, Object>(Map.of("from", "2028-02-28", "to", "2028-03-02", "status", "Open"));
+        BookingDay noted = new BookingDay();
+        noted.setDate(LocalDate.parse("2028-02-28"));
+        noted.setNotes("Keep me");
+        dayRepo.save(noted);
+        BookingDay hold = new BookingDay();
+        hold.setDate(LocalDate.parse("2028-03-01"));
+        hold.setStatus("Hold");
+        dayRepo.save(hold);
+        var initial = preview(range);
+        assertEquals(4, initial.size());
+        assertEquals(2, dayRepo.count());
+        range.put("preview", initial);
+        mvc.perform(post("/api/booking/concerts").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("title", "Leap day", "date", "2028-02-29", "notes", "private"))))
+                .andExpect(status().isOk());
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(range))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.data[1].status").value("Fixed"));
+        assertFalse(dayRepo.findById(noted.getDate()).orElseThrow().isAvailable());
+        range.put("preview", preview(range));
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(range))).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(2));
+        assertEquals("Keep me", dayRepo.findById(noted.getDate()).orElseThrow().getNotes());
+        assertEquals("Hold", dayRepo.findById(hold.getDate()).orElseThrow().getStatus());
+        assertTrue(dayRepo.findById(LocalDate.parse("2028-02-29")).orElseThrow().isFixed());
+        range.put("preview", preview(range));
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(range))).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(0));
+        range.put("status", "Fixed");
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(range))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/booking/notifications").header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.data.unread").value(1))
+                .andExpect(jsonPath("$.data.items[0].changedDays").value(2))
+                .andExpect(jsonPath("$.data.items[0].recipientId").doesNotExist());
+        mvc.perform(get("/api/booking/notifications").header("Authorization", token))
+                .andExpect(jsonPath("$.data.unread").value(1))
+                .andExpect(jsonPath("$.data.items[0].kind").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.items[0].notes").doesNotExist());
+    }
+
+    @Test
+    void notificationReadIsScopedAndDoesNotConsumeLaterChanges() throws Exception {
+        String path = "/api/booking/notifications";
+        String token = "Bearer " + bookingToken;
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        long first = 0;
+        for (int day = 11; day <= 12; day++) {
+            mvc.perform(put("/api/booking/days/2029-07-" + day)
+                    .header("Authorization", "Bearer " + adminToken).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(Map.of("status", "Blocked")))).andExpect(status().isOk());
+            if (day == 11) first = json.readTree(mvc.perform(get(path).header("Authorization", token))
+                    .andReturn().getResponse().getContentAsByteArray()).at("/data/items/0/id").asLong();
+        }
+        mvc.perform(put(path + "/" + first + "/read").header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization", token)).andExpect(jsonPath("$.data.unread").value(2));
+        mvc.perform(put(path + "/" + first + "/read?all=true").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization", token)).andExpect(jsonPath("$.data.unread").value(1))
+                .andExpect(jsonPath("$.data.items[1].seen").value(true));
+        mvc.perform(get(path).header("Authorization", "Bearer " + superToken))
+                .andExpect(jsonPath("$.data.unread").value(2));
+        mvc.perform(post("/api/auth/impersonate").header("Authorization", "Bearer " + superToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("username", "shaggy_test")))).andExpect(status().isOk());
+        mvc.perform(put(path + "/" + first + "/read").header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void simultaneousBookingsOnAnEmptyDateRequireSecondConfirmation() throws Exception {
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var responses = new ArrayList<java.util.concurrent.Future<Integer>>();
+            for (String token : List.of(adminToken, bookingToken)) {
+                responses.add(pool.submit(() -> {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    return mvc.perform(post("/api/booking/concerts").header("Authorization", "Bearer " + token)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(json.writeValueAsBytes(Map.of("title", "Matinee", "date", "2030-01-01"))))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            var codes = new ArrayList<Integer>();
+            for (var response : responses) codes.add(response.get(15, java.util.concurrent.TimeUnit.SECONDS));
+            Collections.sort(codes);
+            assertEquals(List.of(200, 409), codes);
+            assertEquals(1, bookingConcertRepo.count());
+            assertEquals(1, dayRepo.count());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     @BeforeEach
     void setUp() throws Exception {
+        inbox.deleteAll();
         auditLogRepo.deleteAll();
         dayRepo.deleteAll();
         bookingConcertRepo.deleteAll();
@@ -216,6 +385,40 @@ class BookingHqIntegrationTest {
     }
 
     @Test
+    void fixedDayIsNeverCountedAsOpenAndCanBeReopened() throws Exception {
+        var date = java.time.LocalDate.of(2027, 5, 23);
+        BookingDay legacy = new BookingDay();
+        legacy.setDate(date);
+        legacy.setStatus("Fixed");
+        legacy.setFixed(true);
+        legacy.setAvailable(true);
+        legacy.setUpdatedBy("test");
+        legacy.setUpdatedAt(java.time.Instant.now());
+        long version = dayRepo.saveAndFlush(legacy).getVersion();
+        String token = "Bearer " + bookingToken;
+        mvc.perform(get("/api/booking/overview?year=2027").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fixedDays").value(1))
+                .andExpect(jsonPath("$.data.openDays").value(0))
+                .andExpect(jsonPath("$.data.monthlyAvailability[4].fixed").value(1))
+                .andExpect(jsonPath("$.data.monthlyAvailability[4].open").value(0));
+        assertTrue(dayRepo.findById(date).orElseThrow().isAvailable());
+        mvc.perform(put("/api/booking/days/" + date).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("status", "Open", "version", version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fixed").value(false))
+                .andExpect(jsonPath("$.data.available").value(true));
+        mvc.perform(put("/api/booking/days/" + date).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("status", "Fixed", "available", true,
+                                "version", dayRepo.findById(date).orElseThrow().getVersion()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fixed").value(true))
+                .andExpect(jsonPath("$.data.available").value(false));
+    }
+
+    @Test
     void sparseLeapYearCalendarConcertsWindowsPrivateViewsAndVersionConflict409Work() throws Exception {
         long publicConcertBefore = publicConcertRepo.count();
         long publicContactBefore = publicContactRepo.count();
@@ -318,7 +521,7 @@ class BookingHqIntegrationTest {
         // Skip empty placeholders and retain an unspecified day with a note.
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("days", List.of(
-                Map.of("date", "2027-05-23", "status", "Fixed", "title", "Fulda U1", "notes", "Check note", "fixed", true),
+                Map.of("date", "2027-05-23", "status", "Fixed", "title", "Fulda U1", "notes", "Check note", "fixed", true, "available", true),
                 Map.of("date", "2027-05-25", "status", "Not specified", "availability", "Not specified", "notes", "Keep this note"),
                 Map.of("date", "2027-05-26", "status", "Not specified", "availability", ""),
                 Map.ofEntries(
@@ -348,6 +551,8 @@ class BookingHqIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertEquals("Keep this note", dayRepo.findById(LocalDate.of(2027, 5, 25)).orElseThrow().getNotes());
+        assertTrue(dayRepo.findById(java.time.LocalDate.of(2027, 5, 23)).orElseThrow().isFixed());
+        assertFalse(dayRepo.findById(java.time.LocalDate.of(2027, 5, 23)).orElseThrow().isAvailable());
         String snapshotFile = json.readTree(restoreRes).path("data").path("snapshotFile").asText();
         assertTrue(Files.exists(tempBackupDir.resolve(snapshotFile)), "Pre-restore snapshot must exist");
         assertTrue(auditLogRepo.findTop100ByOrderByOccurredAtDescIdDesc().stream()
@@ -501,14 +706,16 @@ class BookingHqIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         // Exercise country inference & day status buckets in overview
+        LocalDate tourDate = LocalDate.of(2028, 6, 10);
         for (String city : List.of("Vienna", "Zurich", "Paris", "Milano", "Amsterdam", "London", "Lyon, France")) {
             mvc.perform(post("/api/booking/concerts")
                             .header("Authorization", "Bearer " + superToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json.writeValueAsBytes(Map.of("date", "2028-06-01", "title", "Tour " + city, "city", city))))
+                            .content(json.writeValueAsBytes(Map.of("date", tourDate.toString(), "title", "Tour " + city, "city", city))))
                     .andExpect(status().isOk());
+            tourDate = tourDate.plusDays(1);
         }
-        for (Map.Entry<String, String> d : Map.of("2028-06-01", "Open", "2028-06-02", "Fixed", "2028-06-03", "Hold", "2028-06-04", "Blocked").entrySet()) {
+        for (Map.Entry<String, String> d : Map.of("2028-06-05", "Open", "2028-06-02", "Fixed", "2028-06-03", "Hold", "2028-06-04", "Blocked").entrySet()) {
             mvc.perform(put("/api/booking/days/" + d.getKey())
                             .header("Authorization", "Bearer " + superToken)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -518,7 +725,8 @@ class BookingHqIntegrationTest {
         mvc.perform(get("/api/booking/overview?year=2028").header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.blockedDays").value(1))
-                .andExpect(jsonPath("$.data.holdDays").value(1));
+                // June hold plus May 1 awaiting review after concert deletion.
+                .andExpect(jsonPath("$.data.holdDays").value(2));
 
         // Restore error validation branches (blank / malformed / non-object)
         mvc.perform(post("/api/booking/restore").header("Authorization", "Bearer " + superToken)

@@ -41,5 +41,5 @@
    gunzip -c ~/twiiiins/backups/daily/twiiiins-YYYYMMDD-040000.sql.gz \
      | docker exec -i twiiiins-db-rehearsal mysql -u root -p"${REHEARSAL_PW}" twiiiins_rehearsal
    ```
-2. `users`, `concerts`, `contacts`, `booking_days`, `booking_concerts`, `booking_tour_windows`, `booking_wishes`, `booking_festival_leads`, `booking_venues`, `booking_contacts`, `booking_audit_logs` 테이블 행 수와 최신 `occurred_at`을 확인한다.
+2. `users`, `concerts`, `contacts`, `booking_days`, `booking_concerts`, `booking_tour_windows`, `booking_wishes`, `booking_festival_leads`, `booking_venues`, `booking_contacts`, `booking_audit_logs`, `booking_notifications` 테이블 행 수와 감사 로그·알림의 최신 `occurred_at`을 확인한다. `booking_schedule_lock`은 첫 일정 저장 전에는 비어 있을 수 있다.
 3. 정기적으로 암호화된 오프사이트 사본을 별도 스토리지에 보관한다.

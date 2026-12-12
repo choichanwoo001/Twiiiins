@@ -1,5 +1,26 @@
 import { describe, it, expect } from 'vitest'
-import { isLeapYear, daysInMonth, firstWeekdayMondayZero, buildMonthGrid } from '../../src/booking/calendarUtils'
+import { isLeapYear, daysInMonth, firstWeekdayMondayZero, buildMonthGrid, effectiveDayStatus, overlappingShows } from '../../src/booking/calendarUtils'
+
+describe('Booking day status and concert dates', () => {
+  it('prefers confirmed bookings over stale availability and preserves other explicit states', () => {
+    expect(effectiveDayStatus({ status: 'Fixed', available: true, fixed: true })).toBe('Fixed')
+    expect(effectiveDayStatus({ status: 'Open', fixed: true })).toBe('Fixed')
+    expect(effectiveDayStatus({ status: 'Blocked', available: true })).toBe('Blocked')
+    expect(effectiveDayStatus({ available: true })).toBe('Open')
+    expect(effectiveDayStatus({ status: 'Tour open' })).toBe('Tour open')
+  })
+
+  it('detects overlapping dates including endpoints but ignores the edited concert', () => {
+    const shows = [{ id: 1, date: '2027-05-22', endDate: '2027-05-23' }]
+    expect(overlappingShows(shows, { date: '2027-05-23' }, null)).toEqual([shows[0]])
+    expect(overlappingShows(shows, { date: '2027-05-23' }, 1)).toEqual([])
+    expect(overlappingShows(shows, { date: '2027-05-24' }, null)).toEqual([])
+    expect(overlappingShows(shows, { date: '2027-05-21', endDate: '2027-05-22' }, null)).toEqual([shows[0]])
+    expect(overlappingShows([{ ...shows[0], needsReview: true }], shows[0], null)).toEqual([])
+    expect(overlappingShows(shows, { ...shows[0], needsReview: true }, null)).toEqual([])
+    expect(overlappingShows([...shows, { ...shows[0], id: 2 }], shows[0], 1)).toEqual([])
+  })
+})
 
 describe('Booking HQ Gregorian calendar utilities', () => {
   it('computes real leap years and days in month for 2027, 2028, and century boundaries', () => {

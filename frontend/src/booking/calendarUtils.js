@@ -60,6 +60,25 @@ export const DAY_STATUS_OPTIONS = [
   'Blocked'
 ]
 
+export function effectiveDayStatus(day) {
+  const status = day.status?.trim() || 'Not specified'
+  if (day.fixed || status.toLowerCase() === 'fixed') return 'Fixed'
+  if (day.available && status.toLowerCase() === 'not specified') return 'Open'
+  return status
+}
+
+export function overlappingShows(concerts, form, editingId) {
+  if (!form.date || form.needsReview || (form.endDate && form.endDate < form.date)) return []
+  const original = concerts.find(c => c.id === editingId)
+  if (original && !original.needsReview && original.date === form.date &&
+      (original.endDate || '') === (form.endDate || '')) return []
+  return concerts
+    .filter(c => c.id !== editingId && !c.needsReview && c.date && c.date <= (form.endDate || form.date) &&
+      (c.endDate || c.date) >= form.date)
+    .sort((a, b) => a.id - b.id)
+    .map(({ id, version, date, endDate, title, city }) => ({ id, version, date, endDate, title, city }))
+}
+
 export function statusPillClass(status) {
   switch (status) {
     case 'Open':

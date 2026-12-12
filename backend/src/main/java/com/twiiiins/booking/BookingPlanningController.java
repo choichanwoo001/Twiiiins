@@ -13,6 +13,14 @@ public class BookingPlanningController {
 
     private final BookingPlanningService service;
 
+    @ExceptionHandler(BookingPlanningService.OverlapException.class)
+    @ResponseStatus(org.springframework.http.HttpStatus.CONFLICT)
+    public ApiResponse<?> overlap(BookingPlanningService.OverlapException ex) {
+        var response = ApiResponse.error("CONCERT_OVERLAP", "Overlapping confirmed concerts");
+        response.setData(ex.shows);
+        return response;
+    }
+
     @GetMapping("/concerts")
     public ApiResponse<?> listConcerts() {
         return ApiResponse.success(service.listConcerts());

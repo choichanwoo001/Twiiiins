@@ -24,6 +24,16 @@ public class BookingDayController {
         return ApiResponse.success(service.list(year, from, to));
     }
 
+    @PostMapping("/range/preview")
+    public ApiResponse<?> preview(@RequestBody BookingDayService.RangeRequest range) {
+        return ApiResponse.success(service.preview(range));
+    }
+
+    @PostMapping("/range")
+    public ApiResponse<?> applyRange(@RequestBody BookingDayService.RangeRequest range, Authentication auth) {
+        return ApiResponse.success(service.applyRange(range, auth));
+    }
+
     @PutMapping("/{date}")
     public ApiResponse<?> upsert(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,

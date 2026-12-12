@@ -44,11 +44,11 @@ public class BookingOverviewService {
         for (BookingDay d : yearDays) {
             int m = d.getDate().getMonthValue();
             int[] bucket = monthly.get(m);
-            String st = d.getStatus() == null ? "" : d.getStatus();
-            if ("Open".equalsIgnoreCase(st) || "Tour open".equalsIgnoreCase(st) || "Festival target".equalsIgnoreCase(st) || d.isAvailable()) {
+            String st = d.effectiveStatus();
+            if (BookingDay.isOpenStatus(st)) {
                 openDays++;
                 bucket[0]++;
-            } else if ("Fixed".equalsIgnoreCase(st) || d.isFixed()) {
+            } else if ("Fixed".equals(st)) {
                 fixedDays++;
                 bucket[1]++;
             } else if ("Hold".equalsIgnoreCase(st) || "Check".equalsIgnoreCase(st)) {

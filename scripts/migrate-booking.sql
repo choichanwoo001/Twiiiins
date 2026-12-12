@@ -201,3 +201,25 @@ CREATE TABLE IF NOT EXISTS `booking_audit_logs` (
   INDEX `idx_booking_audit_actor` (`actor_username`),
   INDEX `idx_booking_audit_entity` (`entity_type`, `entity_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Shared booking writes lock this row, including changes to previously empty dates.
+CREATE TABLE IF NOT EXISTS booking_schedule_lock (
+  id INT PRIMARY KEY
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS booking_notifications (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  recipient_id BIGINT NOT NULL,
+  author VARCHAR(255) NOT NULL,
+  occurred_at TIMESTAMP(6) NOT NULL,
+  kind VARCHAR(32) NOT NULL,
+  title VARCHAR(255),
+  previous_date DATE,
+  previous_end DATE,
+  start_date DATE NOT NULL,
+  end_date DATE,
+  status VARCHAR(40),
+  changed_days INT NOT NULL DEFAULT 0,
+  seen BIT NOT NULL DEFAULT b'0',
+  INDEX idx_booking_inbox (recipient_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

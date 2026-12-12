@@ -22,6 +22,27 @@ public class BookingPlanningService {
     private final BookingTourWindowRepository windowRepository;
     private final BookingAuditService auditService;
     private final Clock clock;
+    private final BookingDayService days;
+    private final BookingDayRepository dayRepository;
+    private final BookingNotificationService notifications;
+
+    public record Overlap(Long id, Long version, String title, String city, LocalDate date, LocalDate endDate) {}
+
+    static class OverlapException extends RuntimeException {
+        final List<Overlap> shows;
+        OverlapException(List<Overlap> shows) { this.shows = shows; }
+    }
+
+    private void checkOverlap(ConcertRequest req, Long editingId) {
+        if (req.isNeedsReview()) return;
+        LocalDate end = req.getEndDate() == null ? req.getDate() : req.getEndDate();
+        var overlaps = concertRepository.confirmedBetween(req.getDate(), end).stream()
+                .filter(c -> !c.getId().equals(editingId))
+                .sorted(java.util.Comparator.comparing(BookingConcert::getId))
+                .map(c -> new Overlap(c.getId(), c.getVersion(), c.getTitle(), c.getCity(), c.getDate(), c.getEndDate()))
+                .toList();
+        if (!overlaps.isEmpty() && !overlaps.equals(req.getAcknowledged())) throw new OverlapException(overlaps);
+    }
 
     @Data
     public static class ConcertRequest {
@@ -38,6 +59,8 @@ public class BookingPlanningService {
         private String kind = "TWIIIINS";
         private String notes;
         private boolean needsReview;
+        private BookingDayService.DayUpsertRequest calendarDay;
+        private List<Overlap> acknowledged;
         private Long version;
     }
 
@@ -60,29 +83,58 @@ public class BookingPlanningService {
 
     @Transactional
     public BookingConcert createConcert(ConcertRequest req, Authentication auth) {
+        dayRepository.lockSchedule();
         BookingConcert entity = new BookingConcert();
         applyConcert(entity, req, auth);
+        checkOverlap(req, null);
         BookingConcert saved = concertRepository.saveAndFlush(entity);
+        if (req.getCalendarDay() != null) {
+            if (saved.isNeedsReview()) throw new IllegalArgumentException("검토 중인 공연은 확정할 수 없습니다.");
+            var draft = req.getCalendarDay();
+            draft.setStatus("Fixed");
+            draft.setTitle(saved.getTitle());
+            draft.setCity(saved.getCity());
+            draft.setNotes(saved.getNotes());
+            days.writeDay(saved.getDate(), draft, auth, false);
+        }
+        if (!saved.isNeedsReview()) {
+            days.reconcile(saved.getDate(), saved.getEndDate(), auth);
+            notifications.concert(auth, "CONFIRMED", saved, null, null);
+        }
         auditService.record(auth, "CREATE", "BOOKING_CONCERT", String.valueOf(saved.getId()), null, saved);
         return saved;
     }
 
     @Transactional
     public BookingConcert updateConcert(Long id, ConcertRequest req, Authentication auth) {
+        dayRepository.lockSchedule();
         BookingConcert existing = concertRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("부킹 공연을 찾을 수 없습니다: " + id));
         if (req.getVersion() == null || !req.getVersion().equals(existing.getVersion())) {
             throw new BookingVersionConflictException(existing);
         }
         String beforeJson = serializeSafe(existing);
+        LocalDate oldStart = existing.isNeedsReview() ? null : existing.getDate();
+        LocalDate oldEnd = existing.getEndDate();
+        boolean changedDates = !req.getDate().equals(oldStart) || !java.util.Objects.equals(req.getEndDate(), oldEnd);
+        if (changedDates) checkOverlap(req, id);
         applyConcert(existing, req, auth);
         BookingConcert saved = concertRepository.saveAndFlush(existing);
+        if (saved.isNeedsReview() && oldStart != null) {
+            days.reconcile(oldStart, oldEnd, auth);
+            notifications.concert(auth, "UNCONFIRMED", saved, oldStart, oldEnd);
+        } else if (!saved.isNeedsReview() && changedDates) {
+            days.reconcile(oldStart, oldEnd, auth);
+            days.reconcile(saved.getDate(), saved.getEndDate(), auth);
+            notifications.concert(auth, oldStart == null ? "CONFIRMED" : "MOVED", saved, oldStart, oldEnd);
+        }
         auditService.record(auth, "UPDATE", "BOOKING_CONCERT", String.valueOf(saved.getId()), beforeJson, saved);
         return saved;
     }
 
     @Transactional
     public void deleteConcert(Long id, Long expectedVersion, Authentication auth) {
+        dayRepository.lockSchedule();
         BookingConcert existing = concertRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("부킹 공연을 찾을 수 없습니다: " + id));
         if (expectedVersion != null && !expectedVersion.equals(existing.getVersion())) {
@@ -91,6 +143,10 @@ public class BookingPlanningService {
         String beforeJson = serializeSafe(existing);
         concertRepository.delete(existing);
         concertRepository.flush();
+        if (!existing.isNeedsReview()) {
+            days.reconcile(existing.getDate(), existing.getEndDate(), auth);
+            notifications.concert(auth, "DELETED", existing, null, null);
+        }
         auditService.record(auth, "DELETE", "BOOKING_CONCERT", String.valueOf(id), beforeJson, null);
     }
 

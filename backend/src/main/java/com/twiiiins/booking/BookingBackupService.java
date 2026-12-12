@@ -101,6 +101,7 @@ public class BookingBackupService {
 
         Map<String, Object> beforeCounts = currentCounts();
 
+        dayRepo.lockSchedule();
         // Layer 1: Write automatic pre-restore snapshot to server-private directory
         String snapshotFile = writePreRestoreSnapshot(now);
 
@@ -197,7 +198,7 @@ public class BookingBackupService {
 
             BookingDay d = new BookingDay();
             d.setDate(date);
-            d.setStatus(status);
+            d.applyStatus(status, fixed, available);
             d.setAvailability(availability);
             d.setTitle(title);
             d.setCity(city);
@@ -206,8 +207,6 @@ public class BookingBackupService {
             d.setFestival(festival);
             d.setPrivateEvent(privateEvent);
             d.setWedding(wedding);
-            d.setFixed(fixed);
-            d.setAvailable(available);
             d.setUpdatedBy(actor);
             d.setUpdatedAt(now);
             dedup.put(date, d);
