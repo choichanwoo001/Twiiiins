@@ -10,27 +10,16 @@ import org.springframework.mail.javamail.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.*;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
-import java.time.*;
-import java.util.*;
 
 @Component @RequiredArgsConstructor @Slf4j
 public class NewsletterWorker {
-    private final java.time.Clock clock;
     private final NewsletterSettings settings;
     private final ObjectProvider<JavaMailSender> senders;
-    private final DeliveryRepository deliveries;
     private final MailingRepository mailings;
-    private final SubscriberRepository subscribers;
-    private final NewsletterMailboxes mailboxes;
     private final NewsletterQueue queue;
-    private final MailAttemptRepository attempts;
-    private final MailGateRepository gates;
-    private final com.twiiiins.security.AdminSessionRepository sessions;
     private final SubscriptionService subscriptions;
     private final NewsletterContent content;
     private final com.twiiiins.service.FileStorageService storage;
-    private final TransactionTemplate transactions;
 
     public record Envelope(Long id, String email, String title, String html, String unsubscribe, String pdfUrl, String pdfFilename) {}
 
@@ -61,11 +50,11 @@ public class NewsletterWorker {
                 + (de ? "Der Link ist 24 Stunden gültig. Falls Sie dies nicht angefordert haben, ignorieren Sie diese E-Mail." : "This link expires in 24 hours. If you did not request this, ignore this email.") + "</p>";
         } else if ("NEWS".equals(delivery.getKind())) {
             Mailing mailing = mailings.findById(delivery.getMailingId()).orElseThrow();
-            boolean de = "de".equals(delivery.getLanguage());
-            title = de ? mailing.getTitleDe() : mailing.getTitleEn();
-            html = de ? mailing.getHtmlDe() : mailing.getHtmlEn();
-            pdfUrl = de ? mailing.getPdfUrlDe() : mailing.getPdfUrlEn();
-            pdfFilename = de ? mailing.getPdfFilenameDe() : mailing.getPdfFilenameEn();
+            NewsletterEdition edition = mailing.edition(delivery.getLanguage());
+            title = edition.title();
+            html = edition.html();
+            pdfUrl = edition.pdfUrl();
+            pdfFilename = edition.pdfFilename();
             String view = mailing.isPublishToNews()
                 ? settings.getPublicUrl() + "/media?section=news&newsId=" + mailing.getNewsId() + "&lang=" + delivery.getLanguage()
                 : null;
@@ -83,13 +72,10 @@ public class NewsletterWorker {
         return new Envelope(delivery.getId(), delivery.getEmail(), title, html, unsubscribe, pdfUrl, pdfFilename);
     }
 
-    @Scheduled(initialDelayString = "${app.newsletter.worker-initial-delay:30000}", fixedDelay = 1000)
-    public void tick() {
-        if (!settings.ready()) return;
-        Envelope envelope = claim();
-        if (envelope == null) return;
-        Outcome result = Outcome.ACCEPTED;
-        String errorCode = null;
+    private record PreparedMail(Long id, JavaMailSender sender, jakarta.mail.internet.MimeMessage message) {}
+
+    private PreparedMail prepareMail(Delivery delivery, Subscriber subscriber) {
+        Envelope envelope = prepareEnvelope(delivery, subscriber);
         try {
             JavaMailSender sender = senders.getObject();
             var message = sender.createMimeMessage();
@@ -122,7 +108,21 @@ public class NewsletterWorker {
                 message.setContent(alternative);
             }
             if (envelope.unsubscribe() != null) message.setHeader("List-Unsubscribe", "<" + envelope.unsubscribe() + ">");
-            sender.send(message);
+            return new PreparedMail(envelope.id(), sender, message);
+        } catch (Exception ex) {
+            throw new MailPreparationException("Could not prepare newsletter", ex);
+        }
+    }
+
+    @Scheduled(initialDelayString = "${app.newsletter.worker-initial-delay:30000}", fixedDelay = 1000)
+    public void tick() {
+        if (!settings.ready()) return;
+        PreparedMail mail = queue.claim(this::prepareMail);
+        if (mail == null) return;
+        Outcome result = Outcome.ACCEPTED;
+        String errorCode = null;
+        try {
+            mail.sender().send(mail.message());
         } catch (Exception e) {
             if (hasCause(e, MailAuthenticationException.class) || smtpCode(e) == 535) { result = Outcome.AUTH; errorCode = "SMTP_AUTH"; }
             else if (smtpCode(e) >= 400 && smtpCode(e) < 500) { result = Outcome.TRANSIENT; errorCode = "SMTP_" + smtpCode(e); }
@@ -130,9 +130,9 @@ public class NewsletterWorker {
             else if (hasCause(e, org.eclipse.angus.mail.util.MailConnectException.class)) { result = Outcome.TRANSIENT; errorCode = "SMTP_CONNECT"; }
             else if (hasCause(e, MailParseException.class) || hasCause(e, MailPreparationException.class)) { result = Outcome.FAILED; errorCode = "MAIL_FORMAT"; }
             else { result = Outcome.UNKNOWN; errorCode = "SMTP_RESULT_UNKNOWN"; }
-            log.warn("Newsletter delivery {}: {}", envelope.id(), errorCode); // Never log recipient addresses or token links.
+            log.warn("Newsletter delivery {}: {}", mail.id(), errorCode); // Never log recipient addresses or token links.
         }
-        queue.finish(envelope.id(), result, errorCode);
+        queue.finish(mail.id(), result, errorCode);
     }
     private boolean hasCause(Throwable e, Class<?> type) {
         if (type.isInstance(e)) return true;
@@ -145,45 +145,5 @@ public class NewsletterWorker {
         if (e instanceof MailSendException mail) for (Exception failed : mail.getFailedMessages().values()) { int code = smtpCode(failed); if (code != 0) return code; }
         if (e instanceof MessagingException mail && mail.getNextException() != null) { int code = smtpCode(mail.getNextException()); if (code != 0) return code; }
         return e.getCause() != null && e.getCause() != e ? smtpCode(e.getCause()) : 0;
-    }
-
-    @Scheduled(initialDelay = 60000, fixedDelay = 3600000)
-    public void cleanup() {
-        transactions.executeWithoutResult(tx -> {
-            Instant now = clock.instant();
-            gates.lock();
-            for (Subscriber subscriber : subscribers.findAll()) {
-                boolean pendingExpired = "PENDING".equals(subscriber.getStatus()) && subscriber.getUpdatedAt().isBefore(now.minusSeconds(7 * 86400));
-                boolean removed = Set.of("UNSUBSCRIBED", "EXCLUDED").contains(subscriber.getStatus()) && subscriber.getUpdatedAt().isBefore(now.minusSeconds(30 * 86400));
-                if (pendingExpired || removed) {
-                    if (removed) mailboxes.beforeRemoval(subscriber, now);
-                    for (Delivery delivery : deliveries.findAll()) {
-                        if (Objects.equals(delivery.getSubscriberId(), subscriber.getId())) {
-                            if ("CONFIRM".equals(delivery.getKind())) deliveries.delete(delivery);
-                            else if ("WAITING".equals(delivery.getStatus())) delivery.markSkipped(clock.instant());
-                        }
-                    }
-                    subscribers.delete(subscriber);
-                } else if (subscriber.getConfirmationExpires() != null && subscriber.getConfirmationExpires().isBefore(now)) {
-                    subscriber.clearConfirmation();
-                }
-            }
-            for (Delivery delivery : deliveries.findAll()) {
-                if (delivery.getFinishedAt() != null && delivery.getFinishedAt().isBefore(now.minusSeconds(90 * 86400)) && !Set.of("WAITING", "SENDING").contains(delivery.getStatus())) {
-                    if (delivery.getMailingId() != null) {
-                        Mailing mailing = mailings.findById(delivery.getMailingId()).orElseThrow();
-                        switch (delivery.getStatus()) {
-                            case "ACCEPTED" -> mailing.setAcceptedCount(mailing.getAcceptedCount() + 1);
-                            case "FAILED" -> mailing.setFailedCount(mailing.getFailedCount() + 1);
-                            case "UNKNOWN" -> mailing.setUnknownCount(mailing.getUnknownCount() + 1);
-                            case "SKIPPED" -> mailing.setSkippedCount(mailing.getSkippedCount() + 1);
-                        }
-                    }
-                    deliveries.delete(delivery);
-                }
-            }
-            attempts.deleteByAttemptedAtBefore(now.minusSeconds(90 * 86400));
-            sessions.findAll().stream().filter(s -> s.getExpiresAt().isBefore(now)).forEach(sessions::delete);
-        });
     }
 }

@@ -218,6 +218,41 @@ test('wish windows are searchable by source year without changing the saved text
   expect((await saving).postDataJSON().windowLabel).toBe('12 Jun')
 })
 
+test('private record shortcuts open the correct form and keep drafts during a conflict', async ({ page }) => {
+  await mockBookingApi(page, { username: 'dowon', role: 'ADMIN' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  await page.setViewportSize({ width: 320, height: 690 })
+  for (const [url, field] of [
+    ['contacts?new=1', 'organization'], ['venues?new=1', 'name'],
+    ['wishes?new=wish', 'name'], ['wishes?new=lead', 'name']
+  ]) {
+    await page.goto('/team/booking/' + url)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.locator('input[required]')).toBeVisible()
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await dialog.locator('input[required]').fill('Test entry')
+    const resource = url.endsWith('=lead') ? 'leads' : url.split('?')[0]
+    const post = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/booking/' + resource))
+    await dialog.locator('[type="submit"]').click()
+    expect((await post).postDataJSON()).toMatchObject({ [field]: 'Test entry', version: null })
+    await expect(dialog).toHaveCount(0)
+  }
+  const contact = { id: 42, version: 0, organization: 'Venue' }
+  await page.route('**/api/booking/contacts', route => route.fulfill({ json: { data: [contact] } }))
+  await page.route('**/api/booking/contacts/42', route => route.fulfill({
+    status: 409, json: { success: false, data: { ...contact, organization: 'Updated', version: 1 } }
+  }))
+  await page.goto('/team/booking/contacts')
+  await page.getByTestId('contacts-grid').getByRole('button').click()
+  const organization = page.locator('input[required]')
+  await organization.fill('My draft')
+  await page.getByRole('dialog').locator('[type="submit"]').click()
+  await expect(page.getByTestId('conflict-banner')).toBeVisible()
+  await expect(organization).toHaveValue('My draft')
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(organization).toHaveValue('Updated')
+})
+
 test('concert list opens the shared editor without a calendar draft', async ({ page }) => {
   await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
   await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
@@ -232,28 +267,75 @@ test('concert list opens the shared editor without a calendar draft', async ({ p
   await expect(page.getByTestId('concert-modal')).toHaveCount(0)
 })
 
-test('restore preview skips empty prototype dates and keeps notes', async ({ page }) => {
+test('restore waits for explicit server preview and confirms only the checked file', async ({ page }) => {
   const api = mockBookingApi(page, { username: 'chanwoo', role: 'SUPER_ADMIN', actorUsername: 'chanwoo', impersonating: false })
   await api.attach()
   await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
 
+  const previews = []
+  const restores = []
+  const counts = { days: 2, history: 0, wishes: 0, leads: 0, venues: 0, contacts: 0, windows: 0 }
+  await page.route('**/api/booking/restore/preview', route => {
+    previews.push(route.request().postData())
+    if (previews.length === 2) return route.fulfill({ status: 400, json: { error: { message: 'Invalid row' } } })
+    if (previews.length === 3) {
+      const { windows, ...otherCounts } = counts
+      return route.fulfill({ json: { success: true, data: { ...otherCounts, wrongKey: windows } } })
+    }
+    return route.fulfill({ json: { success: true, data: counts } })
+  })
+  await page.route('**/api/booking/restore', route => {
+    restores.push(route.request().postData())
+    return route.fulfill({ json: { success: true, data: { counts } } })
+  })
   await page.goto('/team/booking/data')
   const unspecifiedDay = { status: 'Not specified', availability: '  NOT SPECIFIED  ' }
   const backup = {
     days: [
       { date: '2027-05-23', status: 'Fixed' },
+      { date: '2027-05-23', status: 'Hold' },
+      { date: '2027-05-27', notes: '   ' },
       { date: '2027-05-24', ...unspecifiedDay },
       { date: '2027-05-25', ...unspecifiedDay, notes: 'Keep this note' },
       { date: '2027-05-26', status: 'Not specified', availability: '' }
     ],
     history: [], wishes: [], leads: [], venues: [], contacts: [], windows: []
   }
-  await page.getByTestId('restore-file-input').setInputFiles({
-    name: 'seed-data.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(backup))
+  const select = text => page.getByTestId('restore-file-input').setInputFiles({
+    name: 'seed-data.json', mimeType: 'application/json', buffer: Buffer.from(text)
   })
-  await expect(page.getByTestId('restore-preview-box').getByText('days: 2', { exact: true })).toBeVisible()
+  const preview = page.getByTestId('restore-preview-btn')
+  const confirm = page.getByTestId('restore-confirm-btn')
+  await select(JSON.stringify(backup))
+  await expect(preview).toBeEnabled()
+  expect(previews).toHaveLength(0)
+  await expect(confirm).toHaveCount(0)
+  await preview.click()
+  const box = page.getByTestId('restore-preview-box')
+  await expect(box.getByText('Calendar dates: 2', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'DE', exact: true }).click()
+  await expect(box.getByText('Kalenderdaten: 2', { exact: true })).toBeVisible()
+  await select('{}')
+  await expect(confirm).toHaveCount(0)
+  await preview.click()
+  const alert = page.getByTestId('restore-panel').getByRole('alert')
+  await expect(alert).toContainText('Ungültige Sicherung')
+  await page.getByRole('button', { name: '한국어' }).click()
+  await expect(alert).toContainText('올바른 백업 파일이 아니에요')
+  await expect(confirm).toHaveCount(0)
+  const replacement = JSON.stringify({ ...backup, version: 2 })
+  await select(replacement)
+  await preview.click()
+  await expect(alert).toContainText('백업 검증 또는 복원에 실패')
+  await expect(confirm).toHaveCount(0)
+  await preview.click()
+  await expect(box.getByText('가용 달력: 2', { exact: true })).toBeVisible()
+  await expect(confirm).toBeVisible()
+  expect(restores).toHaveLength(0)
+  await confirm.click()
+  await expect(confirm).toHaveCount(0)
+  expect(previews).toEqual([JSON.stringify(backup), '{}', replacement, replacement])
+  expect(restores).toEqual([replacement])
 })
 
 test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, switches EN/DE/KO, and uses impersonation banner', async ({ page }) => {
@@ -399,6 +481,68 @@ test('calendar focuses on shows and unlinked fixed dates while keeping availabil
   await toggle.uncheck()
   await expect(page.locator('.bhq-table')).not.toContainText('No fixed gig')
   await expect(page.locator('.bhq-table tbody tr')).toHaveCount(3)
+})
+
+test('a delayed day save keeps the next date’s draft open', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const path = '/api/booking/days/2027-01-09'
+  await page.route('**' + path, async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.goto('/team/booking/calendar')
+  const first = page.locator('[data-date="2027-01-09"]')
+  await first.click()
+  await page.locator('#day-status').selectOption('Hold')
+  await page.locator('#day-title').fill('Soundcheck')
+  const saving = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(path))
+  await page.getByTestId('day-save-btn').click()
+  await saving
+  try {
+    await page.getByTestId('day-edit-modal').locator('.bhq-close-btn').click()
+    await page.locator('[data-date="2027-01-10"]').click()
+    await page.locator('#day-title').fill('Travel draft')
+  } finally {
+    release()
+  }
+  await expect(first).toContainText('Soundcheck')
+  await expect(page.getByTestId('day-save-btn')).toBeEnabled()
+  await expect(page.locator('#day-title')).toHaveValue('Travel draft')
+})
+
+test('calendar retries a conflicting day deletion with the latest version', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const date = '2027-01-09'
+  let days = [{ date, title: 'Rehearsal', status: 'Hold', version: 0 }]
+  const versions = []
+  await page.route('**/api/booking/days?*', route => route.fulfill({ json: { success: true, data: days } }))
+  await page.route('**/api/booking/days/' + date + '**', route => {
+    const req = route.request()
+    expect(req.method()).toBe('DELETE')
+    versions.push(new URL(req.url()).searchParams.get('version'))
+    if (versions.length === 1) {
+      days = [{ ...days[0], version: 1, title: 'Updated rehearsal' }]
+      return route.fulfill({ status: 409, json: { success: false, data: days[0] } })
+    }
+    days = []
+    return route.fulfill({ json: { success: true, data: null } })
+  })
+  await page.goto('/team/booking/calendar?availability=1')
+  const cell = page.locator('[data-date="' + date + '"]')
+  await expect(cell).toContainText('Rehearsal')
+  await cell.click()
+  await page.getByTestId('day-clear-btn').click()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.locator('#day-title')).toHaveValue('Updated rehearsal')
+  await page.getByTestId('day-clear-btn').click()
+  await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
+  await expect(cell).toBeEnabled()
+  await expect(cell).toHaveText('9')
+  expect(versions).toEqual(['0', '1'])
 })
 
 test('schedule failures preserve the last successful calendar and pending edits', async ({ page }) => {
@@ -677,4 +821,62 @@ test('Booking HQ matches the archive layout and keeps role-specific actions reac
   await page.getByTestId('cal-view-list').click()
   await page.locator('.bhq-table tbody tr').filter({ hasText: 'November show' }).getByRole('button').click()
   await expect(page.locator('#bc-title')).toHaveValue('November show')
+})
+
+test('deleted day keeps the draft across a failed refetch and requires explicit new draft and save', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const date = '2027-01-09'
+  const writes = []
+  let failLookup = true
+  await page.route('**/api/booking/days?*', route => {
+    if (route.request().url().includes('from=') && writes.length && failLookup) {
+      failLookup = false
+      return route.fulfill({ status: 503, json: { success: false } })
+    }
+    const data = writes.length ? [] : [{ date, title: 'Original', status: 'Hold', version: 3 }]
+    return route.fulfill({ json: { success: true, data } })
+  })
+  await page.route('**/api/booking/days/' + date, route => {
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) return route.fulfill({ status: 409, json: { success: false, error: { code: 'VERSION_CONFLICT' } } })
+    return route.fulfill({ json: { success: true, data: { ...writes[1], version: 0, date } } })
+  })
+  await page.goto('/team/booking/calendar?availability=1')
+  await page.locator('[data-date="' + date + '"]').click()
+  await page.locator('#day-title').fill('Keep me')
+  await page.getByTestId('day-save-btn').click()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.getByTestId('day-save-btn')).toBeDisabled()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.locator('#day-title')).toHaveValue('Keep me')
+  expect(writes).toHaveLength(1)
+  await page.getByTestId('day-save-btn').click()
+  await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
+  expect(writes.map(item => item.version)).toEqual([3, null])
+})
+
+test('uncertain Google calendar creation requires a member confirmation and never silently reauthorizes', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let confirmations = 0
+  await page.route('**/api/booking/google-calendar**', route => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      expect(req.url()).toMatch(/confirm-creation\?version=7$/)
+      confirmations++
+    }
+    return route.fulfill({ json: { success: true, data: { configured: true, connected: true, confirmationVersion: 7,
+      failure: confirmations ? null : 'CHECK_CREATION', syncedAt: confirmations ? '2026-12-12T12:00:00Z' : null } } })
+  })
+  await page.goto('/team/booking/calendar')
+  await page.getByTestId('google-calendar').click()
+  await expect(page.getByTestId('google-connect')).toHaveCount(0)
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByTestId('google-confirm-creation').click()
+  expect(confirmations).toBe(0)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByTestId('google-confirm-creation').click()
+  await expect(page.getByRole('dialog')).toContainText('Last synced')
+  expect(confirmations).toBe(1)
 })

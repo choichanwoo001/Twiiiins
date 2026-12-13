@@ -70,7 +70,7 @@
           <div class="bhq-modal-body">
             <ScheduleStatus inline />
             <ConflictBanner
-              :visible="Boolean(conflictLatest)"
+              :visible="Boolean(conflict)" :state="conflict?.state" @retry="lookup"
               @load-latest="applyConflictLatest"
               @cancel-edit="closeModal"
             />
@@ -109,13 +109,13 @@
           </div>
           <div class="bhq-modal-foot">
             <div>
-              <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving || locked" @click="removeItem">
+              <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving || locked || Boolean(conflict)" @click="removeItem">
                 {{ bt('delete') }}
               </button>
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="button" class="bhq-btn" @click="closeModal">{{ bt('cancel') }}</button>
-              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked" data-testid="window-save-btn">
+              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked || Boolean(conflict)" data-testid="window-save-btn">
                 {{ bt('save') }}
               </button>
             </div>
@@ -127,6 +127,7 @@
 </template>
 
 <script setup>
+import { useScheduleConflict } from '../useScheduleConflict'
 import ScheduleStatus from '../components/ScheduleStatus.vue'
 import { ref, computed, watch } from 'vue'
 import { readSchedule, useScheduleRefresh } from '../useScheduleRefresh'
@@ -148,7 +149,7 @@ const types = computed(() => [...new Set(items.value.map(item => item.status).fi
 const modalOpen = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
-const conflictLatest = ref(null)
+const { conflict, handleConflict, lookup } = useScheduleConflict()
 const form = ref(emptyForm())
 
 function emptyForm() {
@@ -166,7 +167,7 @@ const filtered = computed(() => {
 
 function openCreate() {
   editingId.value = null
-  conflictLatest.value = null
+  conflict.value = null
   form.value = emptyForm()
   modalOpen.value = true
 }
@@ -185,28 +186,32 @@ function populateForm(item) {
 
 function openEdit(item) {
   editingId.value = item.id
-  conflictLatest.value = null
+  conflict.value = null
   populateForm(item)
   modalOpen.value = true
 }
 
 function closeModal() {
   modalOpen.value = false
-  conflictLatest.value = null
+  conflict.value = null
 }
 
 function applyConflictLatest() {
-  if (!conflictLatest.value) return
-  const idx = items.value.findIndex((i) => i.id === conflictLatest.value.id)
-  if (idx >= 0) items.value[idx] = conflictLatest.value
-  populateForm(conflictLatest.value)
-  conflictLatest.value = null
+  const latest = conflict.value.latest
+  if (latest) populateForm(latest)
+  else {
+    editingId.value = null
+    form.value.version = null
+  }
+  conflict.value = null
+  load()
 }
 
 async function save() {
-  if (locked.value) return
+  if (locked.value || saving.value || conflict.value) return
+  const draft = form.value
   saving.value = true
-  conflictLatest.value = null
+  conflict.value = null
   try {
     if (editingId.value) {
       await apiClient.put(`/booking/windows/${editingId.value}`, form.value, { handleErrorLocally: true })
@@ -214,12 +219,11 @@ async function save() {
       await apiClient.post('/booking/windows', form.value, { handleErrorLocally: true })
     }
     await load()
+    if (form.value !== draft) return
     bookingStore.showToast('Saved')
     closeModal()
   } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) {
-      conflictLatest.value = err.response.data.data
-    } else {
+    if (modalOpen.value && form.value === draft && !await handleConflict(err, 'windows', editingId.value)) {
       bookingStore.showToast(err.response?.data?.error?.message || 'Save failed')
     }
   } finally {
@@ -228,8 +232,9 @@ async function save() {
 }
 
 async function removeItem() {
-  if (locked.value) return
+  if (locked.value || saving.value || conflict.value) return
   if (!editingId.value) return
+  const draft = form.value
   saving.value = true
   try {
     await apiClient.delete(`/booking/windows/${editingId.value}`, {
@@ -237,12 +242,11 @@ async function removeItem() {
       handleErrorLocally: true
     })
     await load()
+    if (form.value !== draft) return
     bookingStore.showToast('Deleted')
     closeModal()
   } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) {
-      conflictLatest.value = err.response.data.data
-    } else {
+    if (modalOpen.value && form.value === draft && !await handleConflict(err, 'windows', editingId.value)) {
       bookingStore.showToast(err.response?.data?.error?.message || 'Delete failed')
     }
   } finally {

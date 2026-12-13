@@ -73,8 +73,7 @@ public class BookingDayService {
     }
 
     private static boolean covers(List<BookingConcert> concerts, LocalDate date) {
-        return concerts.stream().anyMatch(c -> !date.isBefore(c.getDate())
-                && !date.isAfter(c.getEndDate() == null ? c.getDate() : c.getEndDate()));
+        return concerts.stream().anyMatch(c -> c.period().includes(date));
     }
 
     @Data
@@ -176,9 +175,9 @@ public class BookingDayService {
     }
 
     // Recompute only the affected interval, after flushing the concert change.
-    void reconcile(LocalDate start, LocalDate end, Authentication auth) {
-        if (start == null) return;
-        LocalDate last = end == null ? start : end;
+    void reconcile(ConcertPeriod period, Authentication auth) {
+        LocalDate start = period.start();
+        LocalDate last = period.lastDay();
         List<BookingConcert> confirmed = concerts.confirmedBetween(start, last);
         Map<LocalDate, BookingDay> days = new LinkedHashMap<>();
         for (BookingDay day : repository.findByDateBetweenOrderByDateAsc(start, last)) {

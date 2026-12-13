@@ -67,14 +67,7 @@ public class AdminNewsletterController {
     @PostMapping("/news/{id}/test") public ApiResponse<?> test(@PathVariable Long id, @Valid @RequestBody Test request) { mailingService.test(id, request.language(), request.email()); return ApiResponse.success("Test queued"); }
     // A separate DTO accepts incomplete drafts without relaxing create/publish validation.
     @PostMapping("/newsletter/preview") public ApiResponse<?> previewDraft(@Valid @RequestBody NewsPreviewRequest request) {
-        SubscriptionService.language(request.getLanguage());
-        com.twiiiins.entity.News item = request.toNews();
-        String html = content.render(item, request.getLanguage(), settings.getPublicUrl());
-        return ApiResponse.success(Map.of(
-            "title", content.title(item, request.getLanguage()),
-            "html", content.complete(html, request.getLanguage(), settings, null, null, true),
-            "pdfUrl", content.pdfUrl(item, request.getLanguage()),
-            "pdfFilename", content.pdfFilename(item, request.getLanguage())));
+        return ApiResponse.success(content.preview(request.toNews(), request.getLanguage(), settings).asPreview());
     }
     @GetMapping("/newsletter/settings") public ApiResponse<?> settings() {
         NewsletterQueue.Status queueStatus = queue.status();

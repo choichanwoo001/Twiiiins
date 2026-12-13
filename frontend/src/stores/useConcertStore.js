@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { createListActions } from './listActions'
 import { ref } from 'vue'
 import { concertService } from '../services'
 
@@ -7,146 +8,33 @@ export const useConcertStore = defineStore('concert', () => {
   const concerts = ref([])
   const upcomingConcerts = ref([])
   const pastConcerts = ref([])
-  const isLoading = ref(false)
-  const error = ref(null)
-
-  // 액션
-  const setLoading = (loading) => {
-    isLoading.value = loading
-  }
-
-  const setError = (errorMessage) => {
-    error.value = errorMessage
-  }
-
-  const clearError = () => {
-    error.value = null
-  }
-
-  const fetchConcerts = async () => {
-    const data = await concertService.getAllConcerts()
-    concerts.value = data
-    updateFilteredConcerts()
-  }
-
-  const loadConcerts = async () => {
-    try {
-      setLoading(true)
-      clearError()
-      await fetchConcerts()
-    } catch (err) {
-      setError('콘서트 목록을 불러오는데 실패했습니다.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
+  const actions = createListActions()
   const updateFilteredConcerts = () => {
     upcomingConcerts.value = concerts.value.filter(concert => !concert.isPast)
     pastConcerts.value = concerts.value.filter(concert => concert.isPast)
   }
 
-  const addConcert = async (concertData) => {
-    try {
-      setLoading(true)
-      clearError()
-      const newConcert = await concertService.createConcert(concertData)
-      await fetchConcerts()
-      return newConcert
-    } catch (err) {
-      setError('콘서트 생성에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
+  const concertList = actions.list('콘서트', () => concertService.getAllConcerts(), data => {
+    concerts.value = data
+    updateFilteredConcerts()
+  })
+  const loadConcerts = concertList.load
+  const addConcert = concertList.change('생성', (concertData) => concertService.createConcert(concertData))
+  const updateConcert = concertList.change('수정', (id, concertData) => concertService.updateConcert(id, concertData))
+  const deleteConcert = concertList.change('삭제', (id) => concertService.deleteConcert(id))
+  const moveToPast = concertList.change('이동', (id) => concertService.moveToPastEvent(id))
+  const moveToUpcoming = concertList.change('이동', (id) => concertService.moveToUpcomingEvent(id))
+  const triggerAutoMove = concertList.change('이동', () => concertService.triggerAutoMove())
 
-  const updateConcert = async (id, concertData) => {
-    try {
-      setLoading(true)
-      clearError()
-      const updatedConcert = await concertService.updateConcert(id, concertData)
-      await fetchConcerts()
-      return updatedConcert
-    } catch (err) {
-      setError('콘서트 수정에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const deleteConcert = async (id) => {
-    try {
-      setLoading(true)
-      clearError()
-      await concertService.deleteConcert(id)
-      await fetchConcerts()
-    } catch (err) {
-      setError('콘서트 삭제에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const moveToPast = async (id) => {
-    try {
-      setLoading(true)
-      clearError()
-      await concertService.moveToPastEvent(id)
-      await fetchConcerts()
-    } catch (err) {
-      setError('콘서트 이동에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const moveToUpcoming = async (id) => {
-    try {
-      setLoading(true)
-      clearError()
-      await concertService.moveToUpcomingEvent(id)
-      await fetchConcerts()
-    } catch (err) {
-      setError('콘서트 이동에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const moveToPastEvent = async (id) => {
-    return await moveToPast(id)
-  }
-
-  const moveToUpcomingEvent = async (id) => {
-    return await moveToUpcoming(id)
-  }
-
-  const triggerAutoMove = async () => {
-    try {
-      setLoading(true)
-      clearError()
-      await concertService.triggerAutoMove()
-      await fetchConcerts()
-    } catch (err) {
-      setError('자동 이동 실행에 실패했습니다.')
-      throw err
-    } finally {
-      setLoading(false)
-    }
-  }
+  const moveToPastEvent = moveToPast
+  const moveToUpcomingEvent = moveToUpcoming
 
   return {
+    ...actions.state,
     // 상태
     concerts,
     upcomingConcerts,
     pastConcerts,
-    isLoading,
-    error,
     // 액션
     loadConcerts,
     addConcert,
@@ -156,9 +44,6 @@ export const useConcertStore = defineStore('concert', () => {
     moveToUpcoming,
     moveToPastEvent,
     moveToUpcomingEvent,
-    triggerAutoMove,
-    setLoading,
-    setError,
-    clearError
+    triggerAutoMove
   }
 })

@@ -31,7 +31,9 @@ def main():
                 sql((ROOT / 'scripts' / name).read_text(encoding='utf-8'))
             assert sql("SELECT role FROM users WHERE username='chanwoo'") == 'SUPER_ADMIN'
             assert sql("SELECT active + 0 FROM users WHERE username='chanwoo'") == '1'
-            assert sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'booking_%'") == '11'
+            assert sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'booking_%'") == '12'
+            assert sql("SELECT COUNT(*) FROM booking_google_unconfirmed") == '0'
+            assert sql("SELECT COUNT(*) FROM newsletter_deliveries WHERE preparation_failures <> 0") == '0'
             assert sql("SELECT COUNT(*) FROM booking_google_calendars") == '0'
             assert sql("SELECT COUNT(*) FROM booking_notifications") == '0'
             assert sql('SELECT title FROM news WHERE id=101') == 'Legacy Grüße'

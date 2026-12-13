@@ -35,8 +35,8 @@ public class BookingPlanningService {
 
     private void checkOverlap(ConcertRequest req, Long editingId) {
         if (req.isNeedsReview()) return;
-        LocalDate end = req.getEndDate() == null ? req.getDate() : req.getEndDate();
-        var overlaps = concertRepository.confirmedBetween(req.getDate(), end).stream()
+        ConcertPeriod period = req.period();
+        var overlaps = concertRepository.confirmedBetween(period.start(), period.lastDay()).stream()
                 .filter(c -> !c.getId().equals(editingId))
                 .sorted(java.util.Comparator.comparing(BookingConcert::getId))
                 .map(c -> new Overlap(c.getId(), c.getVersion(), c.getTitle(), c.getCity(), c.getDate(), c.getEndDate()))
@@ -62,6 +62,10 @@ public class BookingPlanningService {
         private BookingDayService.DayUpsertRequest calendarDay;
         private List<Overlap> acknowledged;
         private Long version;
+
+        ConcertPeriod period() {
+            return new ConcertPeriod(date, endDate);
+        }
     }
 
     @Data
@@ -98,8 +102,8 @@ public class BookingPlanningService {
             days.writeDay(saved.getDate(), draft, auth, false);
         }
         if (!saved.isNeedsReview()) {
-            days.reconcile(saved.getDate(), saved.getEndDate(), auth);
-            notifications.concert(auth, "CONFIRMED", saved, null, null);
+            days.reconcile(saved.period(), auth);
+            notifications.concert(auth, "CONFIRMED", saved, null);
         }
         auditService.record(auth, "CREATE", "BOOKING_CONCERT", String.valueOf(saved.getId()), null, saved);
         return saved;
@@ -114,19 +118,18 @@ public class BookingPlanningService {
             throw new BookingVersionConflictException(existing);
         }
         String beforeJson = serializeSafe(existing);
-        LocalDate oldStart = existing.isNeedsReview() ? null : existing.getDate();
-        LocalDate oldEnd = existing.getEndDate();
-        boolean changedDates = !req.getDate().equals(oldStart) || !java.util.Objects.equals(req.getEndDate(), oldEnd);
+        ConcertPeriod previous = existing.isNeedsReview() ? null : existing.period();
+        boolean changedDates = !req.period().equals(previous);
         if (changedDates) checkOverlap(req, id);
         applyConcert(existing, req, auth);
         BookingConcert saved = concertRepository.saveAndFlush(existing);
-        if (saved.isNeedsReview() && oldStart != null) {
-            days.reconcile(oldStart, oldEnd, auth);
-            notifications.concert(auth, "UNCONFIRMED", saved, oldStart, oldEnd);
+        if (saved.isNeedsReview() && previous != null) {
+            days.reconcile(previous, auth);
+            notifications.concert(auth, "UNCONFIRMED", saved, previous);
         } else if (!saved.isNeedsReview() && changedDates) {
-            days.reconcile(oldStart, oldEnd, auth);
-            days.reconcile(saved.getDate(), saved.getEndDate(), auth);
-            notifications.concert(auth, oldStart == null ? "CONFIRMED" : "MOVED", saved, oldStart, oldEnd);
+            if (previous != null) days.reconcile(previous, auth);
+            days.reconcile(saved.period(), auth);
+            notifications.concert(auth, previous == null ? "CONFIRMED" : "MOVED", saved, previous);
         }
         auditService.record(auth, "UPDATE", "BOOKING_CONCERT", String.valueOf(saved.getId()), beforeJson, saved);
         return saved;
@@ -144,8 +147,8 @@ public class BookingPlanningService {
         concertRepository.delete(existing);
         concertRepository.flush();
         if (!existing.isNeedsReview()) {
-            days.reconcile(existing.getDate(), existing.getEndDate(), auth);
-            notifications.concert(auth, "DELETED", existing, null, null);
+            days.reconcile(existing.period(), auth);
+            notifications.concert(auth, "DELETED", existing, null);
         }
         auditService.record(auth, "DELETE", "BOOKING_CONCERT", String.valueOf(id), beforeJson, null);
     }

@@ -41,33 +41,12 @@
         <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('exportCsvTitle') }}</h2>
         <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('exportCsvDesc') }}</p>
         <div class="bhq-csv-grid">
-          <button type="button" class="bhq-btn" @click="exportTableCsv('days')">↓ {{ bt('csvCalendar') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('history')">↓ {{ bt('csvConcerts') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('wishes')">↓ {{ bt('csvWishes') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('leads')">↓ {{ bt('csvLeads') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('venues')">↓ {{ bt('csvVenues') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('contacts')">↓ {{ bt('csvContacts') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('windows')">↓ {{ bt('csvWindows') }}</button>
+          <button v-for="(label, key) in bookingTableLabels" :key="key" type="button" class="bhq-btn"
+            @click="exportTableCsv(key)">↓ {{ bt(label) }}</button>
         </div>
       </div>
 
-      <div v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating" class="bhq-panel bhq-restore-panel" data-testid="restore-panel">
-        <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('restoreJson') }}</h2>
-        <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('restoreDesc') }}</p>
-
-        <input type="file" accept="application/json,.json" @change="handleFileSelect" data-testid="restore-file-input" />
-        <p v-if="restoreError" style="color: #943c32; font-size: 13px; margin-top: 10px;">{{ restoreError }}</p>
-
-        <div v-if="previewCounts" style="margin-top: 16px; border: 1px solid var(--bhq-line); padding: 14px; border-radius: 4px;" data-testid="restore-preview-box">
-          <strong style="display: block; margin-bottom: 8px;">{{ bt('restorePreview') }}</strong>
-          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;">
-            <span v-for="(cnt, key) in previewCounts" :key="key" class="bhq-pill">{{ key }}: {{ cnt }}</span>
-          </div>
-          <button type="button" class="bhq-btn bhq-btn-danger" :disabled="restoring" @click="confirmRestore" data-testid="restore-confirm-btn">
-            {{ bt('restoreConfirm') }}
-          </button>
-        </div>
-      </div>
+      <BookingRestore v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating" />
     </div>
 
     <!-- Tab 2: Audit Logs -->
@@ -184,19 +163,14 @@
 
 <script setup>
 import { ref } from 'vue'
+import BookingRestore from '../components/BookingRestore.vue'
 import apiClient from '../../api/axios'
-import { bt } from '../i18n'
+import { bookingTableLabels, bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import { downloadCsv } from '../insightsUtils'
 
 const bookingStore = useBookingStore()
 const activeTab = ref('backup')
-
-// Restore state
-const rawJsonText = ref('')
-const previewCounts = ref(null)
-const restoreError = ref('')
-const restoring = ref(false)
 
 // Audit logs
 const auditLogs = ref([])
@@ -309,71 +283,6 @@ async function exportTableCsv(kind) {
     bookingStore.showToast(`CSV exported (${kind})`)
   } catch (err) {
     bookingStore.showToast(err.response?.data?.error?.message || 'CSV export failed')
-  }
-}
-
-async function handleFileSelect(event) {
-  restoreError.value = ''
-  previewCounts.value = null
-  rawJsonText.value = ''
-  const file = event.target.files?.[0]
-  if (!file) return
-  if (file.size > 3 * 1024 * 1024) {
-    restoreError.value = 'File exceeds 3MB limit.'
-    return
-  }
-  try {
-    const text = await file.text()
-    const parsed = JSON.parse(text)
-    const keys = ['days', 'history', 'wishes', 'leads', 'venues', 'contacts', 'windows']
-    for (const k of keys) {
-      if (!Array.isArray(parsed[k])) {
-        throw new Error(`Missing array key: ${k}`)
-      }
-    }
-    const nonEmptyDays = parsed.days.filter((d) => {
-      const status = String(d.status ?? '').trim().toLowerCase() || 'not specified'
-      const availability = String(d.availability ?? '').trim().toLowerCase()
-      const empty =
-        status === 'not specified' && (!availability || availability === 'not specified') &&
-        !d.title && !d.city && !d.contact && !d.notes &&
-        !d.festival && !d.private && !d.privateEvent && !d.wedding && !d.fixed && !d.available
-      return !empty
-    }).length
-    rawJsonText.value = text
-    previewCounts.value = {
-      days: nonEmptyDays,
-      history: parsed.history.length,
-      wishes: parsed.wishes.length,
-      leads: parsed.leads.length,
-      venues: parsed.venues.length,
-      contacts: parsed.contacts.length,
-      windows: parsed.windows.length
-    }
-  } catch (err) {
-    restoreError.value = err.message || 'Invalid JSON file'
-  }
-}
-
-async function confirmRestore() {
-  if (!rawJsonText.value) return
-  restoring.value = true
-  restoreError.value = ''
-  try {
-    const res = await apiClient.post('/booking/restore', rawJsonText.value, {
-      headers: { 'Content-Type': 'application/json' },
-      handleErrorLocally: true
-    })
-    bookingStore.showToast(bt('restoreSuccess'))
-    previewCounts.value = null
-    rawJsonText.value = ''
-    if (res.data?.data?.snapshotFile) {
-      bookingStore.showToast(`${bt('restoreSuccess')} (${res.data.data.snapshotFile})`)
-    }
-  } catch (err) {
-    restoreError.value = err.response?.data?.error?.message || 'Restore failed'
-  } finally {
-    restoring.value = false
   }
 }
 

@@ -8,6 +8,20 @@ import java.time.Instant;
 import java.util.List;
 
 public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
+    @Modifying
+    @Query("delete from Delivery d where d.kind = 'CONFIRM' and d.subscriberId in :ids")
+    void deleteConfirmations(List<Long> ids);
+
+    @Modifying
+    @Query("update Delivery d set d.status = 'SKIPPED', d.finishedAt = :now where d.status = 'WAITING' and d.subscriberId in :ids")
+    void skipWaiting(List<Long> ids, Instant now);
+
+    @Query("""
+        select d from Delivery d where d.finishedAt < :cutoff
+          and d.status in ('ACCEPTED','FAILED','UNKNOWN','SKIPPED') order by d.finishedAt, d.id
+        """)
+    List<Delivery> expired(Instant cutoff, Pageable page);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Delivery d where d.status = 'WAITING' and d.nextAttempt <= :now order by case when d.kind = 'CONFIRM' then 0 else 1 end, d.id")
     List<Delivery> next(@Param("now") Instant now, Pageable page);

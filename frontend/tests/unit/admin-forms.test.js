@@ -11,6 +11,8 @@ import Equipment from '../../src/components/admin/tabs/EquipmentTab.vue'
 import Photos from '../../src/components/admin/tabs/PhotoTab.vue'
 import api from '../../src/api/axios'
 import { useConcertStore } from '../../src/stores/useConcertStore'
+import Status from '../../src/components/admin/common/AdminRequestStatus.vue'
+import { adminRequestStatus } from '../../src/composables/useAdminRequestStatus'
 
 const services = vi.hoisted(() => {
   const result = {}
@@ -30,6 +32,7 @@ const alert = { props: ['isVisible'], emits: ['close'], template: '<button v-if=
 const confirmation = { props: ['isVisible'], emits: ['confirm'], template: '<button v-if="isVisible" data-confirm @click="$emit(\'confirm\')">Confirm</button>' }
 let wrapper
 beforeEach(() => {
+  adminRequestStatus.items = []
   for (const service of Object.values(services)) for (const fn of Object.values(service)) fn.mockReset().mockResolvedValue([])
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(window, 'alert').mockImplementation(() => {})
@@ -77,6 +80,31 @@ describe.each(cases)('%s administrator form', (_, component, service, singular) 
   }
   async function dismiss() {
     if (wrapper.find('[data-alert]').exists()) { await wrapper.get('[data-alert]').trigger('click'); await flushPromises() }
+  }
+  if (['concert', 'video', 'equipment', 'photo', 'music'].includes(service)) {
+    it('clears a successful create and retries only the failed list read', async () => {
+      const form = await mountForm(component)
+      if (service === 'music') {
+        const crud = wrapper.findComponent({ name: 'CrudForm' })
+        crud.vm.$emit('update:modelValue', { ...crud.props('modelValue'), coverUrl: '/uploads/test.png' })
+        await flushPromises()
+      }
+      const create = services[`${service}Service`][`create${singular}`]
+      create.mockResolvedValue(item)
+      const list = listMock().mockClear().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([item])
+      await form.trigger('submit')
+      await flushPromises()
+      await dismiss()
+      const status = mount(Status)
+      expect(status.get('[role=alert]').text()).toContain('저장했습니다')
+      expect(form.findAll('input').some(input => input.element.value.includes('youtube.com'))).toBe(false)
+      await status.get('button').trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenCalledTimes(2)
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(status.find('[role=alert]').exists()).toBe(false)
+      status.unmount()
+    })
   }
   it('keeps edited inputs after failure and retries the update without creating a new row', async () => {
     listMock().mockResolvedValue([item])

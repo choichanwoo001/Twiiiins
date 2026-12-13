@@ -2,6 +2,18 @@ import { reactive } from 'vue'
 
 export const adminRequestStatus = reactive({ items: [] })
 let sequence = 0
+export function clearStaleList(resource) {
+  adminRequestStatus.items = adminRequestStatus.items.filter(item => item.resource !== resource)
+}
+
+export function reportStaleList(resource, retry) {
+  clearStaleList(resource)
+  adminRequestStatus.items.push({
+    resource, retry, id: ++sequence, label: resource + ' 목록 조회', state: 'failure',
+    detail: '변경 사항은 저장했습니다. 최신 목록만 다시 불러오세요.'
+  })
+  prune()
+}
 const resources = [
   [/^\/projects/, '프로젝트'], [/^\/concerts/, '공연'],
   [/^\/media\/music/, '음악'], [/^\/media\/videos/, '영상'],

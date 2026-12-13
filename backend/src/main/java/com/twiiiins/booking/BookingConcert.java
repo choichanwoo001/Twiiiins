@@ -59,4 +59,8 @@ public class BookingConcert {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    public ConcertPeriod period() {
+        return new ConcertPeriod(date, endDate);
+    }
 }
