@@ -218,6 +218,41 @@ test('wish windows are searchable by source year without changing the saved text
   expect((await saving).postDataJSON().windowLabel).toBe('12 Jun')
 })
 
+test('private record shortcuts open the correct form and keep drafts during a conflict', async ({ page }) => {
+  await mockBookingApi(page, { username: 'dowon', role: 'ADMIN' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  await page.setViewportSize({ width: 320, height: 690 })
+  for (const [url, field] of [
+    ['contacts?new=1', 'organization'], ['venues?new=1', 'name'],
+    ['wishes?new=wish', 'name'], ['wishes?new=lead', 'name']
+  ]) {
+    await page.goto('/team/booking/' + url)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.locator('input[required]')).toBeVisible()
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await dialog.locator('input[required]').fill('Test entry')
+    const resource = url.endsWith('=lead') ? 'leads' : url.split('?')[0]
+    const post = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/booking/' + resource))
+    await dialog.locator('[type="submit"]').click()
+    expect((await post).postDataJSON()).toMatchObject({ [field]: 'Test entry', version: null })
+    await expect(dialog).toHaveCount(0)
+  }
+  const contact = { id: 42, version: 0, organization: 'Venue' }
+  await page.route('**/api/booking/contacts', route => route.fulfill({ json: { data: [contact] } }))
+  await page.route('**/api/booking/contacts/42', route => route.fulfill({
+    status: 409, json: { success: false, data: { ...contact, organization: 'Updated', version: 1 } }
+  }))
+  await page.goto('/team/booking/contacts')
+  await page.getByTestId('contacts-grid').getByRole('button').click()
+  const organization = page.locator('input[required]')
+  await organization.fill('My draft')
+  await page.getByRole('dialog').locator('[type="submit"]').click()
+  await expect(page.getByTestId('conflict-banner')).toBeVisible()
+  await expect(organization).toHaveValue('My draft')
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(organization).toHaveValue('Updated')
+})
+
 test('concert list opens the shared editor without a calendar draft', async ({ page }) => {
   await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
   await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))

@@ -7,10 +7,10 @@
         <p>{{ bt('wishesSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
-        <button v-if="activeTab === 'wishes'" type="button" class="bhq-btn bhq-btn-primary" @click="openWishCreate" data-testid="add-wish-btn">
+        <button v-if="activeTab === 'wishes'" type="button" class="bhq-btn bhq-btn-primary" @click="wishEditor.open()" data-testid="add-wish-btn">
           ＋ {{ bt('addWish') }}
         </button>
-        <button v-else type="button" class="bhq-btn bhq-btn-primary" @click="openLeadCreate" data-testid="add-lead-btn">
+        <button v-else type="button" class="bhq-btn bhq-btn-primary" @click="leadEditor.open()" data-testid="add-lead-btn">
           ＋ {{ bt('addLead') }}
         </button>
       </div>
@@ -79,7 +79,7 @@
             <td :data-label="bt('stage')"><span class="bhq-pill">{{ w.stage || 'Wishlist' }}</span></td>
             <td :data-label="bt('contacted')">{{ w.contacted ? '✓' : '—' }}</td>
             <td :data-label="bt('booked')">{{ w.booked ? '✓' : '—' }}</td>
-            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openWishEdit(w)">{{ bt('edit') }}</button></td>
+            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="wishEditor.open(w)">{{ bt('edit') }}</button></td>
           </tr>
         </tbody>
       </table>
@@ -117,193 +117,145 @@
             <td :data-label="bt('deadline')">{{ l.deadline || '—' }}</td>
             <td :data-label="bt('stage')"><span class="bhq-pill">{{ l.stage || 'Target' }}</span></td>
             <td :data-label="bt('followup')">{{ l.followup || '—' }}</td>
-            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openLeadEdit(l)">{{ bt('edit') }}</button></td>
+            <td><button type="button" class="bhq-btn bhq-btn-sm" @click="leadEditor.open(l)">{{ bt('edit') }}</button></td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <!-- Wish Modal -->
-    <div v-if="wishModalOpen" class="bhq-modal-scrim" @click.self="wishModalOpen = false">
-      <div class="bhq-modal" role="dialog" aria-modal="true">
-        <div class="bhq-modal-head">
-          <div>
-            <small>{{ editingWishId ? bt('editRecord') : bt('createRecord') }}</small>
-            <h2>{{ editingWishId ? bt('edit') : bt('addWish') }}</h2>
-          </div>
-          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="wishModalOpen = false">×</button>
-        </div>
-        <form @submit.prevent="saveWish">
-          <div class="bhq-modal-body">
-            <ConflictBanner :visible="Boolean(conflictLatest)" @load-latest="applyWishConflict" @cancel-edit="wishModalOpen = false" />
-            <div class="bhq-field-grid">
-              <div class="bhq-field">
-                <label>{{ bt('priority') }}</label>
-                <select v-model="wishForm.priority" class="bhq-select">
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('category') }}</label>
-                <input v-model="wishForm.category" list="wish-category-presets" class="bhq-input" />
-                <datalist id="wish-category-presets">
-                  <option value="Festival" />
-                  <option value="Club / Venue" />
-                  <option value="Concert Hall" />
-                  <option value="Theatre / Cultural Center" />
-                </datalist>
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('name') }}</label>
-                <input v-model="wishForm.name" type="text" class="bhq-input" required />
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('concertCity') }}</label>
-                <input v-model="wishForm.city" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field">
-                <label for="wish-window">{{ bt('windowLabel') }}</label>
-                <input id="wish-window" v-model="wishForm.windowLabel" type="text" class="bhq-input" placeholder="2027 · 17–18 Jul" />
-                <small v-if="wishWindowLabel(wishForm) !== (wishForm.windowLabel || '').trim()">{{ bt('wishSourceYear') }}</small>
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('person') }}</label>
-                <input v-model="wishForm.person" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('email') }}</label>
-                <input v-model="wishForm.email" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('stage') }}</label>
-                <input v-model="wishForm.stage" list="wish-stage-presets" class="bhq-input" />
-                <datalist id="wish-stage-presets">
-                  <option value="Research" />
-                  <option value="To contact" />
-                  <option value="Contacted" />
-                  <option value="Follow-up" />
-                  <option value="Confirmed" />
-                </datalist>
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('link') }}</label>
-                <input v-model="wishForm.link" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('concertNotes') }}</label>
-                <textarea v-model="wishForm.notes" rows="3" class="bhq-textarea"></textarea>
-              </div>
-              <div class="bhq-field span-2" style="flex-direction: row; gap: 16px;">
-                <label style="display: inline-flex; align-items: center; gap: 6px;"><input type="checkbox" v-model="wishForm.contacted" /> {{ bt('contacted') }}</label>
-                <label style="display: inline-flex; align-items: center; gap: 6px;"><input type="checkbox" v-model="wishForm.booked" /> {{ bt('booked') }}</label>
-              </div>
-            </div>
-          </div>
-          <div class="bhq-modal-foot">
-            <div>
-              <button v-if="editingWishId" type="button" class="bhq-btn bhq-btn-danger" @click="deleteWish">{{ bt('delete') }}</button>
-            </div>
-            <div style="display: flex; gap: 8px;">
-              <button type="button" class="bhq-btn" @click="wishModalOpen = false">{{ bt('cancel') }}</button>
-              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving">{{ bt('save') }}</button>
-            </div>
-          </div>
-        </form>
+    <PrivateRecordEditor ref="wishEditor" resource="wishes" :create-title="bt('addWish')"
+      :defaults="newWish" :reload="reload" v-slot="{ form }">
+      <div class="bhq-field">
+        <label>{{ bt('priority') }}</label>
+        <select v-model="form.priority" class="bhq-select">
+          <option value="High">High</option>
+          <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
+        </select>
       </div>
-    </div>
+      <div class="bhq-field">
+        <label>{{ bt('category') }}</label>
+        <input v-model="form.category" list="wish-category-presets" class="bhq-input" />
+        <datalist id="wish-category-presets">
+          <option value="Festival" />
+          <option value="Club / Venue" />
+          <option value="Concert Hall" />
+          <option value="Theatre / Cultural Center" />
+        </datalist>
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('name') }}</label>
+        <input v-model="form.name" type="text" class="bhq-input" required />
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('concertCity') }}</label>
+        <input v-model="form.city" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field">
+        <label for="wish-window">{{ bt('windowLabel') }}</label>
+        <input id="wish-window" v-model="form.windowLabel" type="text" class="bhq-input" placeholder="2027 · 17–18 Jul" />
+        <small v-if="wishWindowLabel(form) !== (form.windowLabel || '').trim()">{{ bt('wishSourceYear') }}</small>
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('person') }}</label>
+        <input v-model="form.person" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('email') }}</label>
+        <input v-model="form.email" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('stage') }}</label>
+        <input v-model="form.stage" list="wish-stage-presets" class="bhq-input" />
+        <datalist id="wish-stage-presets">
+          <option value="Research" />
+          <option value="To contact" />
+          <option value="Contacted" />
+          <option value="Follow-up" />
+          <option value="Confirmed" />
+        </datalist>
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('link') }}</label>
+        <input v-model="form.link" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('concertNotes') }}</label>
+        <textarea v-model="form.notes" rows="3" class="bhq-textarea"></textarea>
+      </div>
+      <div class="bhq-field span-2" style="flex-direction: row; gap: 16px;">
+        <label style="display: inline-flex; align-items: center; gap: 6px;"><input type="checkbox" v-model="form.contacted" /> {{ bt('contacted') }}</label>
+        <label style="display: inline-flex; align-items: center; gap: 6px;"><input type="checkbox" v-model="form.booked" /> {{ bt('booked') }}</label>
+      </div>
+    </PrivateRecordEditor>
 
-    <!-- Lead Modal -->
-    <div v-if="leadModalOpen" class="bhq-modal-scrim" @click.self="leadModalOpen = false">
-      <div class="bhq-modal" role="dialog" aria-modal="true">
-        <div class="bhq-modal-head">
-          <div>
-            <small>{{ editingLeadId ? bt('editRecord') : bt('createRecord') }}</small>
-            <h2>{{ editingLeadId ? bt('edit') : bt('addLead') }}</h2>
-          </div>
-          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="leadModalOpen = false">×</button>
-        </div>
-        <form @submit.prevent="saveLead">
-          <div class="bhq-modal-body">
-            <ConflictBanner :visible="Boolean(conflictLatest)" @load-latest="applyLeadConflict" @cancel-edit="leadModalOpen = false" />
-            <div class="bhq-field-grid">
-              <div class="bhq-field span-2">
-                <label>{{ bt('name') }}</label>
-                <input v-model="leadForm.name" type="text" class="bhq-input" required />
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('windowDates') }}</label>
-                <input v-model="leadForm.dates" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('deadline') }}</label>
-                <input v-model="leadForm.deadline" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('stage') }}</label>
-                <input v-model="leadForm.stage" list="lead-stage-presets" class="bhq-input" />
-                <datalist id="lead-stage-presets">
-                  <option value="Watch" />
-                  <option value="Apply" />
-                  <option value="Applied" />
-                  <option value="In talks" />
-                  <option value="Booked" />
-                </datalist>
-              </div>
-              <div class="bhq-field">
-                <label>{{ bt('concertCity') }}</label>
-                <input v-model="leadForm.city" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('followup') }}</label>
-                <input v-model="leadForm.followup" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('link') }}</label>
-                <input v-model="leadForm.link" type="text" class="bhq-input" />
-              </div>
-              <div class="bhq-field span-2">
-                <label>{{ bt('concertNotes') }}</label>
-                <textarea v-model="leadForm.notes" rows="3" class="bhq-textarea"></textarea>
-              </div>
-            </div>
-          </div>
-          <div class="bhq-modal-foot">
-            <div>
-              <button v-if="editingLeadId" type="button" class="bhq-btn bhq-btn-danger" @click="deleteLead">{{ bt('delete') }}</button>
-            </div>
-            <div style="display: flex; gap: 8px;">
-              <button type="button" class="bhq-btn" @click="leadModalOpen = false">{{ bt('cancel') }}</button>
-              <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving">{{ bt('save') }}</button>
-            </div>
-          </div>
-        </form>
+    <PrivateRecordEditor ref="leadEditor" resource="leads" :create-title="bt('addLead')"
+      :defaults="newLead" :reload="reload" v-slot="{ form }">
+      <div class="bhq-field span-2">
+        <label>{{ bt('name') }}</label>
+        <input v-model="form.name" type="text" class="bhq-input" required />
       </div>
-    </div>
+      <div class="bhq-field">
+        <label>{{ bt('windowDates') }}</label>
+        <input v-model="form.dates" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('deadline') }}</label>
+        <input v-model="form.deadline" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('stage') }}</label>
+        <input v-model="form.stage" list="lead-stage-presets" class="bhq-input" />
+        <datalist id="lead-stage-presets">
+          <option value="Watch" />
+          <option value="Apply" />
+          <option value="Applied" />
+          <option value="In talks" />
+          <option value="Booked" />
+        </datalist>
+      </div>
+      <div class="bhq-field">
+        <label>{{ bt('concertCity') }}</label>
+        <input v-model="form.city" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('followup') }}</label>
+        <input v-model="form.followup" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('link') }}</label>
+        <input v-model="form.link" type="text" class="bhq-input" />
+      </div>
+      <div class="bhq-field span-2">
+        <label>{{ bt('concertNotes') }}</label>
+        <textarea v-model="form.notes" rows="3" class="bhq-textarea"></textarea>
+      </div>
+    </PrivateRecordEditor>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import apiClient from '../../api/axios'
+import { usePrivateLists } from '../usePrivateLists'
 import { bt } from '../i18n'
-import { useBookingStore } from '../useBookingStore'
-import ConflictBanner from '../components/ConflictBanner.vue'
+import PrivateRecordEditor from '../components/PrivateRecordEditor.vue'
 import { safeUrl, wishWindowLabel } from '../insightsUtils'
 
 const route = useRoute()
 const router = useRouter()
-const bookingStore = useBookingStore()
+const wishEditor = ref(null)
+const newWish = {
+  priority: 'Medium', name: '', category: '', city: '',
+  windowLabel: '', person: '', email: '', stage: '', contacted: false, booked: false, notes: '', link: ''
+}
+const leadEditor = ref(null)
+const newLead = { name: '', dates: '', deadline: '', stage: '', city: '', notes: '', followup: '', link: '' }
 const activeTab = ref('wishes')
-const wishes = ref([])
-const leads = ref([])
+const { wishes, leads, reload } = usePrivateLists('wishes', 'leads')
 const search = ref('')
 const priorityFilter = ref('')
 const stageFilter = ref('')
-const saving = ref(false)
-const conflictLatest = ref(null)
 
 const availableStages = computed(() => {
   const source = activeTab.value === 'wishes' ? wishes.value : leads.value
@@ -313,14 +265,6 @@ const availableStages = computed(() => {
 watch(activeTab, () => {
   stageFilter.value = ''
 })
-
-const wishModalOpen = ref(false)
-const editingWishId = ref(null)
-const wishForm = ref({})
-
-const leadModalOpen = ref(false)
-const editingLeadId = ref(null)
-const leadForm = ref({})
 
 const filteredWishes = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -341,145 +285,25 @@ const filteredLeads = computed(() => {
   })
 })
 
-async function loadAll() {
-  try {
-    const [wRes, lRes] = await Promise.all([
-      apiClient.get('/booking/wishes', { handleErrorLocally: true }),
-      apiClient.get('/booking/leads', { handleErrorLocally: true })
-    ])
-    wishes.value = wRes.data?.data || []
-    leads.value = lRes.data?.data || []
-  } catch {
-    wishes.value = []
-    leads.value = []
-  }
-}
-
-function openWishCreate() {
-  editingWishId.value = null
-  conflictLatest.value = null
-  wishForm.value = { priority: 'Medium', name: '', category: '', city: '', windowLabel: '', person: '', email: '', stage: '', contacted: false, booked: false, notes: '', link: '', version: null }
-  wishModalOpen.value = true
-}
-
-function openWishEdit(w) {
-  editingWishId.value = w.id
-  conflictLatest.value = null
-  wishForm.value = { ...w }
-  wishModalOpen.value = true
-}
-
-function applyWishConflict() {
-  if (!conflictLatest.value) return
-  wishForm.value = { ...conflictLatest.value }
-  conflictLatest.value = null
-}
-
-async function saveWish() {
-  saving.value = true
-  conflictLatest.value = null
-  try {
-    if (editingWishId.value) {
-      await apiClient.put(`/booking/wishes/${editingWishId.value}`, wishForm.value, { handleErrorLocally: true })
-    } else {
-      await apiClient.post('/booking/wishes', wishForm.value, { handleErrorLocally: true })
-    }
-    await loadAll()
-    bookingStore.showToast('Saved')
-    wishModalOpen.value = false
-  } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
-    else bookingStore.showToast(err.response?.data?.error?.message || 'Save failed')
-  } finally {
-    saving.value = false
-  }
-}
-
-async function deleteWish() {
-  saving.value = true
-  try {
-    await apiClient.delete(`/booking/wishes/${editingWishId.value}`, { params: { version: wishForm.value.version }, handleErrorLocally: true })
-    await loadAll()
-    wishModalOpen.value = false
-  } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
-  } finally {
-    saving.value = false
-  }
-}
-
-function openLeadCreate() {
-  editingLeadId.value = null
-  conflictLatest.value = null
-  leadForm.value = { name: '', dates: '', deadline: '', stage: '', city: '', notes: '', followup: '', link: '', version: null }
-  leadModalOpen.value = true
-}
-
-function openLeadEdit(l) {
-  editingLeadId.value = l.id
-  conflictLatest.value = null
-  leadForm.value = { ...l }
-  leadModalOpen.value = true
-}
-
-function applyLeadConflict() {
-  if (!conflictLatest.value) return
-  leadForm.value = { ...conflictLatest.value }
-  conflictLatest.value = null
-}
-
-async function saveLead() {
-  saving.value = true
-  conflictLatest.value = null
-  try {
-    if (editingLeadId.value) {
-      await apiClient.put(`/booking/leads/${editingLeadId.value}`, leadForm.value, { handleErrorLocally: true })
-    } else {
-      await apiClient.post('/booking/leads', leadForm.value, { handleErrorLocally: true })
-    }
-    await loadAll()
-    bookingStore.showToast('Saved')
-    leadModalOpen.value = false
-  } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
-    else bookingStore.showToast(err.response?.data?.error?.message || 'Save failed')
-  } finally {
-    saving.value = false
-  }
-}
-
-async function deleteLead() {
-  saving.value = true
-  try {
-    await apiClient.delete(`/booking/leads/${editingLeadId.value}`, { params: { version: leadForm.value.version }, handleErrorLocally: true })
-    await loadAll()
-    leadModalOpen.value = false
-  } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) conflictLatest.value = err.response.data.data
-  } finally {
-    saving.value = false
-  }
-}
-
 function checkQueryOpen() {
   if (route.query.new === 'wish') {
     activeTab.value = 'wishes'
-    openWishCreate()
+    wishEditor.value.open()
     router.replace({ path: route.path })
   } else if (route.query.edit) {
     const wish = wishes.value.find(item => String(item.id) === route.query.edit)
-    if (wish) openWishEdit(wish)
+    if (wish) wishEditor.value.open(wish)
     router.replace({ path: route.path })
   } else if (route.query.new === 'lead') {
     activeTab.value = 'leads'
-    openLeadCreate()
+    leadEditor.value.open()
     router.replace({ path: route.path })
   }
 }
 
 watch(() => route.query, checkQueryOpen)
 onMounted(async () => {
-  await loadAll()
-  checkQueryOpen()
+  await reload()
+  if (wishEditor.value) checkQueryOpen()
 })
 </script>
