@@ -10,27 +10,16 @@ import org.springframework.mail.javamail.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.*;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
-import java.time.*;
-import java.util.*;
 
 @Component @RequiredArgsConstructor @Slf4j
 public class NewsletterWorker {
-    private final java.time.Clock clock;
     private final NewsletterSettings settings;
     private final ObjectProvider<JavaMailSender> senders;
-    private final DeliveryRepository deliveries;
     private final MailingRepository mailings;
-    private final SubscriberRepository subscribers;
-    private final NewsletterMailboxes mailboxes;
     private final NewsletterQueue queue;
-    private final MailAttemptRepository attempts;
-    private final MailGateRepository gates;
-    private final com.twiiiins.security.AdminSessionRepository sessions;
     private final SubscriptionService subscriptions;
     private final NewsletterContent content;
     private final com.twiiiins.service.FileStorageService storage;
-    private final TransactionTemplate transactions;
 
     public record Envelope(Long id, String email, String title, String html, String unsubscribe, String pdfUrl, String pdfFilename) {}
 
@@ -156,45 +145,5 @@ public class NewsletterWorker {
         if (e instanceof MailSendException mail) for (Exception failed : mail.getFailedMessages().values()) { int code = smtpCode(failed); if (code != 0) return code; }
         if (e instanceof MessagingException mail && mail.getNextException() != null) { int code = smtpCode(mail.getNextException()); if (code != 0) return code; }
         return e.getCause() != null && e.getCause() != e ? smtpCode(e.getCause()) : 0;
-    }
-
-    @Scheduled(initialDelay = 60000, fixedDelay = 3600000)
-    public void cleanup() {
-        transactions.executeWithoutResult(tx -> {
-            Instant now = clock.instant();
-            gates.lock();
-            for (Subscriber subscriber : subscribers.findAll()) {
-                boolean pendingExpired = "PENDING".equals(subscriber.getStatus()) && subscriber.getUpdatedAt().isBefore(now.minusSeconds(7 * 86400));
-                boolean removed = Set.of("UNSUBSCRIBED", "EXCLUDED").contains(subscriber.getStatus()) && subscriber.getUpdatedAt().isBefore(now.minusSeconds(30 * 86400));
-                if (pendingExpired || removed) {
-                    if (removed) mailboxes.beforeRemoval(subscriber, now);
-                    for (Delivery delivery : deliveries.findAll()) {
-                        if (Objects.equals(delivery.getSubscriberId(), subscriber.getId())) {
-                            if ("CONFIRM".equals(delivery.getKind())) deliveries.delete(delivery);
-                            else if ("WAITING".equals(delivery.getStatus())) delivery.markSkipped(clock.instant());
-                        }
-                    }
-                    subscribers.delete(subscriber);
-                } else if (subscriber.getConfirmationExpires() != null && subscriber.getConfirmationExpires().isBefore(now)) {
-                    subscriber.clearConfirmation();
-                }
-            }
-            for (Delivery delivery : deliveries.findAll()) {
-                if (delivery.getFinishedAt() != null && delivery.getFinishedAt().isBefore(now.minusSeconds(90 * 86400)) && !Set.of("WAITING", "SENDING").contains(delivery.getStatus())) {
-                    if (delivery.getMailingId() != null) {
-                        Mailing mailing = mailings.findById(delivery.getMailingId()).orElseThrow();
-                        switch (delivery.getStatus()) {
-                            case "ACCEPTED" -> mailing.setAcceptedCount(mailing.getAcceptedCount() + 1);
-                            case "FAILED" -> mailing.setFailedCount(mailing.getFailedCount() + 1);
-                            case "UNKNOWN" -> mailing.setUnknownCount(mailing.getUnknownCount() + 1);
-                            case "SKIPPED" -> mailing.setSkippedCount(mailing.getSkippedCount() + 1);
-                        }
-                    }
-                    deliveries.delete(delivery);
-                }
-            }
-            attempts.deleteByAttemptedAtBefore(now.minusSeconds(90 * 86400));
-            sessions.findAll().stream().filter(s -> s.getExpiresAt().isBefore(now)).forEach(sessions::delete);
-        });
     }
 }

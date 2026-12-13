@@ -44,6 +44,7 @@ class NewsletterIntegrationTest {
     @Autowired DeliveryRepository deliveries;
     @Autowired MailAttemptRepository attempts;
     @Autowired NewsletterWorker worker;
+    @Autowired NewsletterRetention retention;
     @Autowired NewsletterQueue queue;
     @Autowired NewsletterSettings settings;
     @Autowired MailGateRepository gates;
@@ -827,7 +828,7 @@ class NewsletterIntegrationTest {
         legacyGmail("c.leanupfan@gmail.com", "de", "UNSUBSCRIBED", null, null, now.minus(Duration.ofDays(31)));
         clearNotificationJobs();
 
-        worker.cleanup();
+        retention.cleanup();
         assertEquals(1, subscribers.count());
         assertEquals("UNSUBSCRIBED", subscribers.findById(older.getId()).orElseThrow().getStatus());
         assertEquals(0, mailingService.audience().total());
@@ -1006,6 +1007,42 @@ class NewsletterIntegrationTest {
             .andExpect(status().isServiceUnavailable());
         assertTrue(subscribers.findAll().isEmpty()); assertNotNull(draft());
     }
+    @Test void retentionDrainsMultipleBatchesAndCountsEachResultOnce() {
+        Instant expired = Instant.now().minus(Duration.ofDays(91));
+        Mailing mailing = new Mailing();
+        mailing.setNewsId(42L);
+        mailing.setTitleEn("test");
+        mailing.setTitleDe("test");
+        Long id = mailings.save(mailing).getId();
+        for (int i = 0; i < 104; i++) {
+            Subscriber subscriber = new Subscriber();
+            subscriber.setEmail("batch" + i + "@example.com");
+            subscriber.setUpdatedAt(expired);
+            Delivery delivery = new Delivery();
+            delivery.setKind("NEWS");
+            delivery.setSubscriberId(subscribers.save(subscriber).getId());
+            delivery.setMailingId(id);
+            delivery.setStatus(List.of("ACCEPTED", "FAILED", "SKIPPED", "UNKNOWN").get(i % 4));
+            delivery.setFinishedAt(expired);
+            deliveries.save(delivery);
+        }
+        var expiredSession = new AdminSession();
+        expiredSession.setTokenHash(Tokens.hash("expired"));
+        expiredSession.setExpiresAt(expired);
+        expiredSession.setUsername("expired");
+        sessions.save(expiredSession);
+        retention.cleanup();
+        retention.cleanup();
+        Mailing result = mailings.findById(id).orElseThrow();
+        assertEquals(26, result.getAcceptedCount());
+        assertEquals(26, result.getFailedCount());
+        assertEquals(26, result.getSkippedCount());
+        assertEquals(26, result.getUnknownCount());
+        assertEquals(0, deliveries.count());
+        assertEquals(0, subscribers.count());
+        assertEquals(0, sessions.count());
+    }
+
     @Test void retentionRemovesExpiredPersonalDataAndPreservesMailingCounts() {
         Subscriber pending = new Subscriber(); pending.setEmail("expired-pending@example.com"); pending.setUpdatedAt(Instant.now().minusSeconds(8 * 86400)); subscribers.save(pending);
         Subscriber removed = new Subscriber(); removed.setEmail("removed@example.com"); removed.setStatus("UNSUBSCRIBED"); removed.setUpdatedAt(Instant.now().minusSeconds(31 * 86400)); subscribers.save(removed);
@@ -1013,11 +1050,11 @@ class NewsletterIntegrationTest {
         NewsDto item = draft(); Mailing mailing = mailingService.send(item.getId(), item.getVersion());
         NewsletterWorker.Envelope envelope = worker.claim(); queue.finish(envelope.id(), NewsletterQueue.Outcome.ACCEPTED, null);
         Delivery delivery = deliveries.findById(envelope.id()).orElseThrow(); delivery.setFinishedAt(Instant.now().minusSeconds(91 * 86400)); deliveries.save(delivery);
-        worker.cleanup();
+        retention.cleanup();
         assertTrue(subscribers.findByEmail(pending.getEmail()).isEmpty()); assertTrue(subscribers.findByEmail(removed.getEmail()).isEmpty());
         assertTrue(subscribers.findByEmail("retain-active@example.com").isPresent()); assertFalse(deliveries.existsById(envelope.id()));
         assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
-        worker.cleanup(); assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
+        retention.cleanup(); assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
     }
     @Test void actualSmtpTransportDeliversMimeToLocalServerOnly() throws Exception {
         try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {

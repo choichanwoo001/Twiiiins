@@ -43,6 +43,16 @@ public class Mailing {
     private int unknownCount;
     private int totalCount;
 
+    void retainResult(String status) {
+        switch (status) {
+            case "ACCEPTED" -> acceptedCount++;
+            case "FAILED" -> failedCount++;
+            case "UNKNOWN" -> unknownCount++;
+            case "SKIPPED" -> skippedCount++;
+            default -> throw new IllegalArgumentException("Unfinished delivery");
+        }
+    }
+
     enum EditionMode { WITH_FALLBACK, REQUESTED_ONLY, TITLE_ONLY }
 
     EditionMode modeFor(String language) {
