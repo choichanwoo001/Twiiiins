@@ -223,3 +223,18 @@ CREATE TABLE IF NOT EXISTS booking_notifications (
   seen BIT NOT NULL DEFAULT b'0',
   INDEX idx_booking_inbox (recipient_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-user OAuth grants are excluded from Booking HQ exports and restores.
+CREATE TABLE IF NOT EXISTS booking_google_calendars (
+  user_id BIGINT PRIMARY KEY,
+  subject_hash VARCHAR(64) NOT NULL UNIQUE,
+  email VARCHAR(255),
+  encrypted_token TEXT,
+  calendar_id VARCHAR(255),
+  first_day DATE,
+  snapshot_hash VARCHAR(255),
+  synced_at TIMESTAMP(6) NULL,
+  failure VARCHAR(255),
+  version BIGINT NOT NULL DEFAULT 0,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

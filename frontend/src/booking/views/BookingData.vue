@@ -2,7 +2,7 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('dataTitle') }}</h1>
         <p>{{ bt('dataSubtitle') }}</p>
       </div>
@@ -28,7 +28,7 @@
     </div>
 
     <!-- Tab 1: Backup & Restore -->
-    <div v-if="activeTab === 'backup'">
+    <div v-if="activeTab === 'backup'" class="bhq-data-grid">
       <div class="bhq-panel">
         <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('exportJson') }}</h2>
         <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('exportDesc') }}</p>
@@ -51,7 +51,7 @@
         </div>
       </div>
 
-      <div v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating" class="bhq-panel" data-testid="restore-panel">
+      <div v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating" class="bhq-panel bhq-restore-panel" data-testid="restore-panel">
         <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('restoreJson') }}</h2>
         <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('restoreDesc') }}</p>
 
@@ -163,7 +163,7 @@
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
           <h2>{{ bt('resetPassword') }}: {{ resetTarget.username }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="resetTarget = null">{{ bt('close') }}</button>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="resetTarget = null">×</button>
         </div>
         <form @submit.prevent="submitResetPassword">
           <div class="bhq-modal-body">

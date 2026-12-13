@@ -1,5 +1,5 @@
 <template>
-  <div class="booking-hq" :class="{ 'has-impersonation': bookingStore.isImpersonating }">
+  <div class="booking-hq" :lang="bookingLang" :class="{ 'has-impersonation': bookingStore.isImpersonating }">
     <!-- Top sticky impersonation banner -->
     <div v-if="bookingStore.isImpersonating" class="bhq-impersonate-banner" role="status" data-testid="impersonation-banner">
       <span>
@@ -59,10 +59,25 @@
         </template>
 
         <div class="bhq-sidebar-footer">
+          <!-- SUPER_ADMIN quick impersonate dropdown -->
+          <select
+            v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating && impersonateCandidates.length > 0"
+            class="bhq-select"
+            :aria-label="bt('impersonateLabel')"
+            data-testid="impersonate-select"
+            @change="handleImpersonateSelect"
+          >
+            <option value="">{{ bt('impersonateLabel') }}...</option>
+            <option v-for="u in impersonateCandidates" :key="u.username" :value="u.username">
+              {{ u.username }} ({{ u.role }})
+            </option>
+          </select>
+
           <div class="bhq-user-chip">
             <strong>{{ bookingStore.currentUser.username }}</strong>
             <span>{{ bt('role' + bookingStore.role) }}</span>
           </div>
+          <button type="button" class="bhq-btn bhq-btn-sm" @click="inbox.togglePanel()">{{ bt('notifications') }}</button>
           <router-link v-if="bookingStore.isAdminOrAbove" to="/admin" class="bhq-btn bhq-btn-sm" data-testid="switch-to-admin-btn">
             {{ bt('switchToAdmin') }}
           </router-link>
@@ -84,65 +99,58 @@
       <!-- Workspace -->
       <div class="bhq-workspace">
         <header class="bhq-topbar">
-          <span class="bhq-mobile-brand">TWIIIINS HQ</span>
+          <span class="bhq-mobile-brand">TWIIIINS <span>{{ bt('mobileStudio') }}</span></span>
           <div class="bhq-breadcrumbs">
-            TWIIIINS / <strong>{{ currentSectionLabel }}</strong>
+            <span class="bhq-crumb-project">TWIIIINS / BOOKING STUDIO</span>
+            <span class="bhq-crumb-sep">/</span>
+            <span class="bhq-crumb-page">{{ currentSectionLabel }}</span>
           </div>
 
           <div class="bhq-topbar-actions">
-            <!-- SUPER_ADMIN quick impersonate dropdown -->
-            <select
-              v-if="bookingStore.isSuperAdmin && !bookingStore.isImpersonating && impersonateCandidates.length > 0"
-              class="bhq-select"
-              :aria-label="bt('impersonateLabel')"
-              data-testid="impersonate-select"
-              @change="handleImpersonateSelect"
-            >
-              <option value="">{{ bt('impersonateLabel') }}...</option>
-              <option v-for="u in impersonateCandidates" :key="u.username" :value="u.username">
-                {{ u.username }} ({{ u.role }})
-              </option>
-            </select>
-
             <div class="bhq-lang-switch" role="group" aria-label="Language">
-              <button type="button" :class="{ active: bookingLang === 'en' }" @click="setBookingLang('en')">EN</button>
-              <button type="button" :class="{ active: bookingLang === 'de' }" @click="setBookingLang('de')">DE</button>
-              <button type="button" :class="{ active: bookingLang === 'ko' }" @click="setBookingLang('ko')">한국어</button>
+              <button type="button" lang="en" :aria-pressed="bookingLang === 'en'" :class="{ active: bookingLang === 'en' }" @click="setBookingLang('en')">EN</button>
+              <button type="button" lang="de" :aria-pressed="bookingLang === 'de'" :class="{ active: bookingLang === 'de' }" @click="setBookingLang('de')">DE</button>
+              <button type="button" lang="ko" :aria-pressed="bookingLang === 'ko'" :class="{ active: bookingLang === 'ko' }" @click="setBookingLang('ko')">한국어</button>
             </div>
 
-            <ScheduleNotifications :key="bookingStore.currentUser.username" ref="inbox" />
+            <span class="bhq-topbar-year">BOOKING &amp; ARCHIVE</span>
+            <div class="bhq-tools">
+              <ScheduleNotifications :key="bookingStore.currentUser.username" ref="inbox" />
 
-            <!-- Quick Add Menu (role-scoped) -->
-            <div class="bhq-quick-wrap">
-              <button
-                type="button"
-                class="bhq-btn bhq-btn-primary bhq-btn-sm"
-                @click="quickMenuOpen = !quickMenuOpen"
-                data-testid="quick-add-btn"
-              >
-                ＋ {{ bt('addNew') }}
-              </button>
-              <div v-if="quickMenuOpen" class="bhq-quick-menu" role="menu" data-testid="quick-add-menu">
-                <button type="button" role="menuitem" @click="quickNavigate('/team/booking/concerts', { new: '1' })">
-                  ♪ {{ bt('addConcert') }}
+              <!-- Quick Add Menu (role-scoped) -->
+              <div class="bhq-quick-wrap" @keydown.esc="quickMenuOpen = false" @focusout="closeQuickMenu">
+                <button
+                  type="button"
+                  class="bhq-top-add"
+                  :aria-expanded="quickMenuOpen"
+                  :aria-label="bt('addNew')"
+                  @click="quickMenuOpen = !quickMenuOpen"
+                  data-testid="quick-add-btn"
+                >
+                  ＋ <span>{{ bt('addNew') }}</span>
                 </button>
-                <button type="button" role="menuitem" @click="quickNavigate('/team/booking/windows', { new: '1' })">
-                  ⇢ {{ bt('addWindow') }}
-                </button>
-                <template v-if="bookingStore.isAdminOrAbove">
-                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'wish' })">
-                    ★ {{ bt('addWish') }}
+                <div v-if="quickMenuOpen" class="bhq-quick-menu" role="menu" data-testid="quick-add-menu">
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/concerts', { new: '1' })">
+                    ♪ {{ bt('addConcert') }}
                   </button>
-                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'lead' })">
-                    ✦ {{ bt('addLead') }}
+                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/windows', { new: '1' })">
+                    ⇢ {{ bt('addWindow') }}
                   </button>
-                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/venues', { new: '1' })">
-                    ⌂ {{ bt('addVenue') }}
-                  </button>
-                  <button type="button" role="menuitem" @click="quickNavigate('/team/booking/contacts', { new: '1' })">
-                    ◎ {{ bt('addContact') }}
-                  </button>
-                </template>
+                  <template v-if="bookingStore.isAdminOrAbove">
+                    <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'wish' })">
+                      ★ {{ bt('addWish') }}
+                    </button>
+                    <button type="button" role="menuitem" @click="quickNavigate('/team/booking/wishes', { new: 'lead' })">
+                      ✦ {{ bt('addLead') }}
+                    </button>
+                    <button type="button" role="menuitem" @click="quickNavigate('/team/booking/venues', { new: '1' })">
+                      ⌂ {{ bt('addVenue') }}
+                    </button>
+                    <button type="button" role="menuitem" @click="quickNavigate('/team/booking/contacts', { new: '1' })">
+                      ◎ {{ bt('addContact') }}
+                    </button>
+                  </template>
+                </div>
               </div>
             </div>
           </div>
@@ -158,7 +166,7 @@
     <nav class="bhq-mobile-nav" aria-label="Mobile Booking HQ navigation">
       <router-link to="/team/booking/overview" class="bhq-mobile-nav-btn" active-class="active">
         <span class="bhq-mobile-nav-icon" aria-hidden="true">⌂</span>
-        <span>{{ bt('navOverview') }}</span>
+        <span>{{ bt('navHome') }}</span>
       </router-link>
       <router-link to="/team/booking/calendar" class="bhq-mobile-nav-btn" active-class="active">
         <span class="bhq-mobile-nav-icon" aria-hidden="true">▦</span>
@@ -174,9 +182,9 @@
         active-class="active"
       >
         <span class="bhq-mobile-nav-icon" aria-hidden="true">{{ bookingStore.isAdminOrAbove ? '☆' : '▤' }}</span>
-        <span>{{ bookingStore.isAdminOrAbove ? bt('navWishes') : bt('navWindows') }}</span>
+        <span>{{ bookingStore.isAdminOrAbove ? bt('mobileWishes') : bt('navWindows') }}</span>
       </router-link>
-      <button type="button" class="bhq-mobile-nav-btn" :class="{ active: mobileDrawerOpen }" @click="mobileDrawerOpen = !mobileDrawerOpen">
+      <button type="button" class="bhq-mobile-nav-btn" :aria-expanded="mobileDrawerOpen" :class="{ active: mobileDrawerOpen }" @click="mobileDrawerOpen = !mobileDrawerOpen">
         <span class="bhq-mobile-nav-icon" aria-hidden="true">☰</span>
         <span>{{ bookingStore.isBookingOnly ? bt('navAccount') : bt('navMore') }}</span>
       </button>
@@ -184,14 +192,19 @@
 
     <!-- Mobile More / Account Drawer -->
     <div v-if="mobileDrawerOpen" class="bhq-mobile-drawer-scrim" @click="mobileDrawerOpen = false"></div>
-    <div v-if="mobileDrawerOpen" class="bhq-mobile-drawer">
+    <div v-if="mobileDrawerOpen" class="bhq-mobile-drawer" @keydown.esc="mobileDrawerOpen = false">
+      <div class="bhq-mobile-more-head">
+        <strong>{{ bt('moreTitle') }}</strong>
+        <button type="button" :aria-label="bt('close')" @click="mobileDrawerOpen = false">×</button>
+      </div>
       <template v-if="bookingStore.isAdminOrAbove">
-        <router-link to="/team/booking/venues" class="bhq-btn" @click="mobileDrawerOpen = false">⌂ {{ bt('navVenues') }}</router-link>
-        <router-link to="/team/booking/contacts" class="bhq-btn" @click="mobileDrawerOpen = false">♧ {{ bt('navContacts') }}</router-link>
-        <router-link to="/team/booking/windows" class="bhq-btn" @click="mobileDrawerOpen = false">▤ {{ bt('navWindows') }}</router-link>
-        <router-link to="/team/booking/data" class="bhq-btn" @click="mobileDrawerOpen = false">⇩ {{ bt('navData') }}</router-link>
+        <router-link to="/team/booking/venues" class="bhq-btn" @click="mobileDrawerOpen = false"><span>⌂</span> {{ bt('navVenues') }} <i>↗</i></router-link>
+        <router-link to="/team/booking/contacts" class="bhq-btn" @click="mobileDrawerOpen = false"><span>♧</span> {{ bt('navContacts') }} <i>↗</i></router-link>
+        <router-link to="/team/booking/windows" class="bhq-btn" @click="mobileDrawerOpen = false"><span>▤</span> {{ bt('navWindows') }} <i>↗</i></router-link>
+        <router-link to="/team/booking/data" class="bhq-btn" @click="mobileDrawerOpen = false"><span>⇩</span> {{ bt('navData') }} <i>↗</i></router-link>
         <router-link to="/admin" class="bhq-btn" @click="mobileDrawerOpen = false">{{ bt('switchToAdmin') }}</router-link>
       </template>
+      <button type="button" class="bhq-btn" @click="mobileDrawerOpen = false; inbox.togglePanel()">{{ bt('notifications') }}</button>
       <button v-if="!bookingStore.isImpersonating" type="button" class="bhq-btn" @click="mobileDrawerOpen = false; openPasswordModal()">
         {{ bt('changePassword') }}
       </button>
@@ -203,7 +216,7 @@
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
           <h2>{{ bt('changePassword') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="passwordModalOpen = false">{{ bt('close') }}</button>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="passwordModalOpen = false">×</button>
         </div>
         <form @submit.prevent="submitPasswordChange">
           <div class="bhq-modal-body">
@@ -242,6 +255,7 @@
 import { ref, computed, onMounted, watch, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ScheduleNotifications from './components/ScheduleNotifications.vue'
+import '@fontsource-variable/jost'
 import './booking.css'
 import { bookingLang, setBookingLang, bt } from './i18n'
 import { useBookingStore } from './useBookingStore'
@@ -259,6 +273,10 @@ provide('refreshBookingInbox', () => inbox.value?.refresh())
 const mobileDrawerOpen = ref(false)
 const quickMenuOpen = ref(false)
 const passwordModalOpen = ref(false)
+
+function closeQuickMenu(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) quickMenuOpen.value = false
+}
 
 function quickNavigate(path, query) {
   quickMenuOpen.value = false
@@ -363,6 +381,11 @@ function handleLogout() {
   logout()
   router.push('/login')
 }
+
+watch(() => route.fullPath, () => {
+  quickMenuOpen.value = false
+  mobileDrawerOpen.value = false
+})
 
 watch(() => bookingStore.role, () => {
   loadImpersonateCandidates()

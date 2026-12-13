@@ -146,6 +146,9 @@ jobs:
           DEFAULT_ADMIN_USERNAME: ${{ secrets.DEFAULT_ADMIN_USERNAME }}
           DEFAULT_ADMIN_PASSWORD: ${{ secrets.DEFAULT_ADMIN_PASSWORD }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CALENDAR_CLIENT_ID: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID }}
+          GOOGLE_CALENDAR_CLIENT_SECRET: ${{ secrets.GOOGLE_CALENDAR_CLIENT_SECRET }}
+          GOOGLE_CALENDAR_KEY: ${{ secrets.GOOGLE_CALENDAR_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
           TRANSLATION_ENABLED: ${{ secrets.TRANSLATION_ENABLED }}
           TRANSLATION_TIMEOUT_SECONDS: ${{ secrets.TRANSLATION_TIMEOUT_SECONDS }}
@@ -199,6 +202,10 @@ jobs:
           }
           optional = "SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_AUTH SMTP_STARTTLS SMTP_SSL NEWSLETTER_ENABLED NEWSLETTER_TOKEN_KEY NEWSLETTER_PUBLIC_URL NEWSLETTER_FROM NEWSLETTER_REPLY_TO NEWSLETTER_OPERATOR NEWSLETTER_TEST_RECIPIENTS NEWSLETTER_PER_MINUTE NEWSLETTER_DAILY_LIMIT DEFAULT_ADMIN_USERNAME DEFAULT_ADMIN_PASSWORD".split()
           defaults.update({key: "" for key in optional})
+          calendar = ["GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET", "GOOGLE_CALENDAR_KEY"]
+          if sum(bool(os.environ.get(key)) for key in calendar) not in (0, 3):
+              raise SystemExit("Configure all three Google Calendar secrets together.")
+          defaults.update({key: "" for key in calendar})
           defaults.update(NEWSLETTER_TURNSTILE_SITE_KEY="", NEWSLETTER_TURNSTILE_SECRET_KEY="")
           if bool(os.environ.get("NEWSLETTER_TURNSTILE_SITE_KEY")) != bool(os.environ.get("NEWSLETTER_TURNSTILE_SECRET_KEY")):
               raise SystemExit("Configure both newsletter Turnstile keys together.")

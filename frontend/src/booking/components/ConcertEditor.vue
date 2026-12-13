@@ -2,8 +2,11 @@
   <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="!saving && closeModal()">
     <div class="bhq-modal" role="dialog" aria-modal="true" data-testid="concert-modal">
       <div class="bhq-modal-head">
-        <h2>{{ editingId ? bt('edit') : bt('addConcert') }}</h2>
-        <button type="button" class="bhq-btn bhq-btn-sm" :disabled="saving" @click="closeModal">{{ bt('close') }}</button>
+        <div>
+          <small>{{ editingId ? bt('editRecord') : bt('createRecord') }}</small>
+          <h2>{{ bt('showRecord') }}</h2>
+        </div>
+        <button type="button" class="bhq-close-btn" :aria-label="bt('close')" :disabled="saving" @click="closeModal">×</button>
       </div>
       <template v-if="overlaps.length">
         <div class="bhq-modal-body" role="alert" data-testid="overlap-warning">

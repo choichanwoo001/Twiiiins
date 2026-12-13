@@ -2,19 +2,19 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('contactsTitle') }}</h1>
         <p>{{ bt('contactsSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
         <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate" data-testid="add-contact-btn">
-          + {{ bt('addContact') }}
+          ＋ {{ bt('addContact') }}
         </button>
       </div>
     </div>
 
     <div class="bhq-filterbar">
-      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <div class="bhq-searchbox"><input v-model="search" type="search" class="bhq-input" :placeholder="bt('searchContacts')" /></div>
     </div>
 
     <div v-if="filtered.length === 0" class="bhq-panel" style="text-align: center; color: var(--bhq-muted);">
@@ -50,8 +50,11 @@
     <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="modalOpen = false">
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
-          <h2>{{ editingId ? bt('edit') : bt('addContact') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="modalOpen = false">{{ bt('close') }}</button>
+          <div>
+            <small>{{ editingId ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ editingId ? bt('edit') : bt('addContact') }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="modalOpen = false">×</button>
         </div>
         <form @submit.prevent="save">
           <div class="bhq-modal-body">

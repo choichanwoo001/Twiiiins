@@ -2,40 +2,40 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('wishesTitle') }}</h1>
         <p>{{ bt('wishesSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
         <button v-if="activeTab === 'wishes'" type="button" class="bhq-btn bhq-btn-primary" @click="openWishCreate" data-testid="add-wish-btn">
-          + {{ bt('addWish') }}
+          ＋ {{ bt('addWish') }}
         </button>
         <button v-else type="button" class="bhq-btn bhq-btn-primary" @click="openLeadCreate" data-testid="add-lead-btn">
-          + {{ bt('addLead') }}
+          ＋ {{ bt('addLead') }}
         </button>
       </div>
     </div>
 
     <div class="bhq-tabs">
       <button type="button" class="bhq-tab" :class="{ active: activeTab === 'wishes' }" @click="activeTab = 'wishes'">
-        {{ bt('tabWishes') }} ({{ wishes.length }})
+        {{ bt('tabWishes') }} <span class="bhq-count">({{ wishes.length }})</span>
       </button>
       <button type="button" class="bhq-tab" :class="{ active: activeTab === 'leads' }" @click="activeTab = 'leads'">
-        {{ bt('tabLeads') }} ({{ leads.length }})
+        {{ bt('tabLeads') }} <span class="bhq-count">({{ leads.length }})</span>
       </button>
     </div>
 
     <div class="bhq-filterbar">
-      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <div class="bhq-searchbox"><input v-model="search" type="search" class="bhq-input" :placeholder="bt('searchWishes')" /></div>
+      <select v-model="stageFilter" class="bhq-select" data-testid="wishes-stage-filter">
+        <option value="">{{ bt('allStages') }}</option>
+        <option v-for="st in availableStages" :key="st" :value="st">{{ st }}</option>
+      </select>
       <select v-if="activeTab === 'wishes'" v-model="priorityFilter" class="bhq-select">
         <option value="">{{ bt('all') }} ({{ bt('priority') }})</option>
         <option value="High">High</option>
         <option value="Medium">Medium</option>
         <option value="Low">Low</option>
-      </select>
-      <select v-model="stageFilter" class="bhq-select" data-testid="wishes-stage-filter">
-        <option value="">{{ bt('allStages') }}</option>
-        <option v-for="st in availableStages" :key="st" :value="st">{{ st }}</option>
       </select>
     </div>
 
@@ -45,10 +45,10 @@
         <thead>
           <tr>
             <th>{{ bt('priority') }}</th>
-            <th>{{ bt('name') }}</th>
+            <th>{{ bt('wishName') }}</th>
             <th>{{ bt('concertCity') }}</th>
-            <th>{{ bt('windowLabel') }}</th>
-            <th>{{ bt('person') }}</th>
+            <th>{{ bt('preferredDate') }}</th>
+            <th>{{ bt('wishPerson') }}</th>
             <th>{{ bt('stage') }}</th>
             <th>{{ bt('contacted') }}</th>
             <th>{{ bt('booked') }}</th>
@@ -61,9 +61,9 @@
           </tr>
           <tr v-for="w in filteredWishes" :key="w.id">
             <td :data-label="bt('priority')">
-              <span class="bhq-pill" :class="w.priority === 'High' ? 'high' : ''">{{ w.priority }}</span>
+              <span class="bhq-pill" :class="{ high: w.priority === 'High', medium: w.priority === 'Medium', low: w.priority === 'Low' }">{{ w.priority }}</span>
             </td>
-            <td :data-label="bt('name')">
+            <td :data-label="bt('wishName')">
               <strong>{{ w.name }}</strong>
               <div v-if="w.category" style="font-size: 11px; color: var(--bhq-muted);">{{ w.category }}</div>
               <a v-if="safeUrl(w.link)" :href="safeUrl(w.link)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
@@ -71,8 +71,8 @@
               </a>
             </td>
             <td :data-label="bt('concertCity')">{{ w.city || '—' }}</td>
-            <td :data-label="bt('windowLabel')">{{ w.windowLabel || '—' }}</td>
-            <td :data-label="bt('person')">
+            <td :data-label="bt('preferredDate')">{{ wishWindowLabel(w) || '—' }}</td>
+            <td :data-label="bt('wishPerson')">
               <div>{{ w.person || '—' }}</div>
               <div v-if="w.email" style="font-size: 11px; color: var(--bhq-muted);">{{ w.email }}</div>
             </td>
@@ -90,7 +90,7 @@
       <table class="bhq-table">
         <thead>
           <tr>
-            <th>{{ bt('name') }}</th>
+            <th>{{ bt('leadName') }}</th>
             <th>{{ bt('windowDates') }}</th>
             <th>{{ bt('concertCity') }}</th>
             <th>{{ bt('deadline') }}</th>
@@ -104,7 +104,7 @@
             <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
           </tr>
           <tr v-for="l in filteredLeads" :key="l.id">
-            <td :data-label="bt('name')">
+            <td :data-label="bt('leadName')">
               <strong>{{ l.name }}</strong>
               <div v-if="safeUrl(l.link)">
                 <a :href="safeUrl(l.link)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
@@ -127,8 +127,11 @@
     <div v-if="wishModalOpen" class="bhq-modal-scrim" @click.self="wishModalOpen = false">
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
-          <h2>{{ editingWishId ? bt('edit') : bt('addWish') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="wishModalOpen = false">{{ bt('close') }}</button>
+          <div>
+            <small>{{ editingWishId ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ editingWishId ? bt('edit') : bt('addWish') }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="wishModalOpen = false">×</button>
         </div>
         <form @submit.prevent="saveWish">
           <div class="bhq-modal-body">
@@ -161,8 +164,9 @@
                 <input v-model="wishForm.city" type="text" class="bhq-input" />
               </div>
               <div class="bhq-field">
-                <label>{{ bt('windowLabel') }}</label>
-                <input v-model="wishForm.windowLabel" type="text" class="bhq-input" />
+                <label for="wish-window">{{ bt('windowLabel') }}</label>
+                <input id="wish-window" v-model="wishForm.windowLabel" type="text" class="bhq-input" placeholder="2027 · 17–18 Jul" />
+                <small v-if="wishWindowLabel(wishForm) !== (wishForm.windowLabel || '').trim()">{{ bt('wishSourceYear') }}</small>
               </div>
               <div class="bhq-field">
                 <label>{{ bt('person') }}</label>
@@ -214,8 +218,11 @@
     <div v-if="leadModalOpen" class="bhq-modal-scrim" @click.self="leadModalOpen = false">
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
-          <h2>{{ editingLeadId ? bt('edit') : bt('addLead') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="leadModalOpen = false">{{ bt('close') }}</button>
+          <div>
+            <small>{{ editingLeadId ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ editingLeadId ? bt('edit') : bt('addLead') }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="leadModalOpen = false">×</button>
         </div>
         <form @submit.prevent="saveLead">
           <div class="bhq-modal-body">
@@ -284,7 +291,7 @@ import apiClient from '../../api/axios'
 import { bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import ConflictBanner from '../components/ConflictBanner.vue'
-import { safeUrl } from '../insightsUtils'
+import { safeUrl, wishWindowLabel } from '../insightsUtils'
 
 const route = useRoute()
 const router = useRouter()
@@ -321,7 +328,7 @@ const filteredWishes = computed(() => {
     if (priorityFilter.value && w.priority !== priorityFilter.value) return false
     if (stageFilter.value && w.stage !== stageFilter.value) return false
     if (!q) return true
-    return [w.name, w.category, w.city, w.stage, w.person, w.email, w.windowLabel, w.notes].some((v) => String(v || '').toLowerCase().includes(q))
+    return [w.name, w.category, w.city, w.stage, w.person, w.email, wishWindowLabel(w), w.notes].some((v) => String(v || '').toLowerCase().includes(q))
   })
 })
 
@@ -459,6 +466,10 @@ function checkQueryOpen() {
     activeTab.value = 'wishes'
     openWishCreate()
     router.replace({ path: route.path })
+  } else if (route.query.edit) {
+    const wish = wishes.value.find(item => String(item.id) === route.query.edit)
+    if (wish) openWishEdit(wish)
+    router.replace({ path: route.path })
   } else if (route.query.new === 'lead') {
     activeTab.value = 'leads'
     openLeadCreate()
@@ -467,8 +478,8 @@ function checkQueryOpen() {
 }
 
 watch(() => route.query, checkQueryOpen)
-onMounted(() => {
-  loadAll()
+onMounted(async () => {
+  await loadAll()
   checkQueryOpen()
 })
 </script>

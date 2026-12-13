@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="inbox" @keydown.esc="close" @focusout="leave">
+  <div v-show="open || unread || failed || items.length" ref="root" class="inbox" @keydown.esc="close" @focusout="leave">
     <button type="button" ref="toggle" class="bell bhq-btn bhq-btn-sm" :aria-expanded="open"
       :aria-label="bt('notifications') + ' · ' + unread" data-testid="inbox-toggle" @click="togglePanel">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -39,7 +39,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import apiClient from '../../api/axios'
 import { bt, bookingLang } from '../i18n'
@@ -101,12 +101,17 @@ async function visit(item) {
   if (!item.seen && !store.isImpersonating) await mark(item.id, false)
   if (item.kind === 'DELETED') return
   open.value = false
-  router.push({ name: 'BookingCalendar', query: { day: item.startDate, notice: item.id, _t: Date.now() } })
+  const query = { day: item.startDate, notice: item.id, _t: Date.now() }
+  if (item.kind === 'AVAILABILITY') query.availability = '1'
+  router.push({ name: 'BookingCalendar', query })
 }
 
-function togglePanel() {
+async function togglePanel() {
   open.value = !open.value
   if (open.value) {
+    await nextTick()
+    if (!toggle.value || !open.value) return
+    toggle.value.focus()
     panelTop.value = Math.round(toggle.value.getBoundingClientRect().bottom + 8) + 'px'
     refresh()
   }
@@ -143,7 +148,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', visible)
   document.removeEventListener('pointerdown', outside)
 })
-defineExpose({ refresh })
+defineExpose({ refresh, togglePanel })
 </script>
 
 <style scoped>

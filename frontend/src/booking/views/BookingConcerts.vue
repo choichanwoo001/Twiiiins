@@ -2,29 +2,29 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('concertsTitle') }}</h1>
         <p>{{ bt('concertsSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
         <button type="button" class="bhq-btn bhq-btn-primary" :disabled="locked" @click="editor.openCreate()" data-testid="add-concert-btn">
-          + {{ bt('addConcert') }}
+          ＋ {{ bt('addShowShort') }}
         </button>
       </div>
     </div>
-    <ScheduleStatus />
+    <ScheduleStatus inline />
 
     <!-- Show History Insights -->
     <ShowInsightsPanel v-if="snapshot" :concerts="items" />
 
     <!-- Archive Metrics Strip -->
     <div v-if="snapshot" class="bhq-history-metrics">
-      <span><strong>{{ completedTwiiiinsCount }}</strong> {{ bt('recordedShowsMetric') }}</span>
-      <span><strong>{{ completedTheatreCount }}</strong> {{ bt('theatreShowsMetric') }}</span>
+      <strong>{{ completedTwiiiinsCount }}</strong><span>{{ bt('recordedShowsMetric') }}</span>
+      <strong>{{ completedTheatreCount }}</strong><span>{{ bt('theatreShowsMetric') }}</span>
     </div>
 
     <div v-if="snapshot" class="bhq-filterbar">
-      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <div class="bhq-searchbox"><input v-model="search" type="search" class="bhq-input" :placeholder="bt('searchConcerts')" /></div>
       <select v-model="yearFilter" class="bhq-select" data-testid="concert-year-filter">
         <option value="all">{{ bt('allYears') }}</option>
         <option v-for="y in availableYears" :key="y" :value="y">{{ y }}</option>
@@ -79,6 +79,7 @@
         </tbody>
       </table>
     </div>
+    <ScheduleStatus v-if="!locked" />
 
     <ConcertEditor ref="editor" :items="items" @saved="load" @refresh="load" />
   </div>
@@ -148,6 +149,10 @@ function checkQueryOpen() {
   if (route.query.new === '1') {
     const prefillDate = typeof route.query.date === 'string' ? route.query.date : ''
     editor.value.openCreate(prefillDate)
+    router.replace({ path: route.path })
+  } else if (route.query.edit) {
+    const concert = items.value.find(item => String(item.id) === route.query.edit)
+    if (concert) editor.value.openEdit(concert)
     router.replace({ path: route.path })
   }
 }

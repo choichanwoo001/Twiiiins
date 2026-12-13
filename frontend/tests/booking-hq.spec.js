@@ -111,6 +111,7 @@ function mockBookingApi(page, initialUser) {
             upcomingConcerts: []
           }
           if (currentUser.role !== 'BOOKING') {
+            overview.topWishes = []
             overview.privatePipeline = {
               wishConcertsCount: 26,
               festivalLeadsCount: 16,
@@ -183,7 +184,8 @@ test('BOOKING role redirects to /team/booking/overview, blocks private URLs, and
 
   await expect(page).toHaveURL(/\/team\/booking\/overview$/)
   await expect(page.getByTestId('overview-stats')).toBeVisible()
-  await expect(page.getByTestId('overview-private-stats')).toHaveCount(0)
+  await expect(page.getByTestId('overview-top-wishes')).toHaveCount(0)
+  await expect(page.getByTestId('insights-panel').getByText('No performances recorded yet.')).toHaveCount(1)
   await expect(page.getByTestId('switch-to-admin-btn')).toHaveCount(0)
 
   // Direct URL to forbidden admin-only route redirects back to overview
@@ -194,6 +196,26 @@ test('BOOKING role redirects to /team/booking/overview, blocks private URLs, and
   await page.setViewportSize({ width: 320, height: 640 })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('wish windows are searchable by source year without changing the saved text', async ({ page }) => {
+  await mockBookingApi(page, { username: 'dowon', role: 'ADMIN' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const wish = { id: 91, externalId: 'w-2', name: 'Summer show', priority: 'High', windowLabel: '12 Jun' }
+  await page.route('**/api/booking/wishes', route => route.fulfill({ json: { success: true, data: [
+    wish, { id: 2, name: 'Other show', windowLabel: '12 Jun' }
+  ] } }))
+  await page.goto('/team/booking/wishes')
+  const rows = page.locator('.bhq-table tbody tr')
+  await expect(rows).toHaveCount(2)
+  await page.locator('.bhq-filterbar input').fill('2027')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('2027 · 12 Jun')
+  await rows.getByRole('button').click()
+  await expect(page.locator('#wish-window')).toHaveValue('12 Jun')
+  const saving = page.waitForRequest(req => req.url().endsWith('/api/booking/wishes/91') && req.method() === 'PUT')
+  await page.locator('.bhq-modal button[type="submit"]').click()
+  expect((await saving).postDataJSON().windowLabel).toBe('12 Jun')
 })
 
 test('concert list opens the shared editor without a calendar draft', async ({ page }) => {
@@ -243,17 +265,21 @@ test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, swi
   })
 
   await page.goto('/team/booking/overview')
-  await expect(page.getByTestId('overview-private-stats')).toBeVisible()
+  await expect(page.getByTestId('overview-top-wishes')).toBeVisible()
+  await expect(page.locator('.bhq-stats-grid')).toHaveCount(1)
+  await expect(page.getByTestId('schedule-refresh')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /« 2026|2028 »/ })).toHaveCount(0)
 
   // Switch language to Korean and verify UI updates
   await page.getByRole('button', { name: '한국어' }).click()
-  await expect(page.locator('h1')).toContainText('개요')
+  await expect(page.locator('h1')).toHaveAccessibleName('모든 공연을 한곳에서.')
 
   // Open Calendar and navigate to 2028-02 (leap year)
   await page.goto('/team/booking/calendar')
-  await page.getByTestId('cal-next-year').click()
+  await page.getByTestId('cal-year').selectOption('2028')
   await page.getByTestId('cal-next-month').click()
-  await expect(page.getByTestId('cal-heading')).toHaveText('2028-02')
+  await expect(page.getByTestId('cal-heading')).toHaveAttribute('data-month', '2028-02')
+  await expect(page.getByTestId('cal-heading')).toHaveText('2월')
   const leapCell = page.locator('[data-date="2028-02-29"]')
   await expect(leapCell).toBeVisible()
 
@@ -287,6 +313,92 @@ test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, swi
     await page.getByTestId('impersonate-exit-btn').click()
     await expect(page.getByTestId('impersonation-banner')).toHaveCount(0)
   }
+})
+
+test('a member can connect and disconnect their own Google Calendar', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let configured = false
+  let connected = false
+  await page.route('**/api/booking/google-calendar**', async route => {
+    const req = route.request()
+    let data = { configured, connected, email: connected ? 'member@example.org' : null, syncedAt: '2026-12-12T12:00:00Z' }
+    if (req.url().endsWith('/authorize')) data = { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=mock' }
+    if (req.url().endsWith('/connect')) {
+      expect(req.headers().authorization).toBe('Bearer mock-booking-token')
+      expect(req.postDataJSON()).toEqual({ code: 'mock-code', state: 'mock' })
+      connected = true
+      data = { connected }
+    }
+    if (req.method() === 'DELETE') {
+      connected = false
+      data = { revoked: true }
+    }
+    await route.fulfill({ json: { success: true, data } })
+  })
+  await page.route('https://accounts.google.com/**', route => route.fulfill({
+    status: 302, headers: { location: new URL('/google-calendar-callback.html?code=mock-code&state=mock', page.url()).href }
+  }))
+  await page.goto('/team/booking/calendar')
+  await page.getByTestId('google-calendar').click()
+  const panel = page.getByRole('dialog')
+  await expect(panel).toContainText('not configured')
+  await expect(page.getByTestId('google-connect')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  configured = true
+  await page.getByTestId('google-calendar').click()
+  await page.getByTestId('google-connect').click()
+  await expect(panel).toContainText('member@example.org')
+  await expect(page).toHaveURL(/\/team\/booking\/calendar$/)
+  await page.setViewportSize({ width: 320, height: 690 })
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByTestId('google-disconnect').click()
+  await expect(panel).toContainText('Disconnected')
+  expect(connected).toBe(false)
+})
+
+test('calendar focuses on shows and unlinked fixed dates while keeping availability editable', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const days = [
+    { date: '2027-01-02', title: 'No fixed gig', notes: 'Confirm travel', status: 'Blocked' },
+    { date: '2027-01-03', status: 'Open' },
+    { date: '2027-01-04', title: 'Standalone', status: 'Fixed' },
+    { date: '2027-01-05', title: 'Linked day', status: 'Fixed' }
+  ]
+  await page.route('**/api/booking/days?*', route => route.fulfill({ json: { success: true, data: days } }))
+  await page.route('**/api/booking/concerts', route => route.fulfill({ json: { success: true, data: [
+    { id: 1, date: '2027-01-05', endDate: '2027-01-06', title: 'Winter show' },
+    { id: 2, date: '2027-01-06', title: 'Encore' }
+  ] } }))
+  await page.goto('/team/booking/calendar')
+  await page.getByRole('button', { name: '한국어', exact: true }).click()
+  const toggle = page.getByTestId('cal-availability')
+  const blocked = page.locator('[data-date="2027-01-02"]')
+  const summary = page.getByTestId('cal-month-summary')
+  await expect(toggle).not.toBeChecked()
+  await expect(blocked).toHaveText('2')
+  await expect(summary).not.toContainText('No fixed gig')
+  await expect(summary).toContainText('Standalone')
+  await expect(page.locator('[data-date="2027-01-04"]')).toContainText('Standalone')
+  await expect(page.locator('[data-date="2027-01-05"]')).toContainText('Winter show')
+  await expect(page.locator('[data-date="2027-01-06"]')).toHaveAccessibleName(/공연 2건.*Winter show.*Encore/)
+  await blocked.click()
+  await expect(page.locator('#day-status')).toHaveValue('Blocked')
+  await expect(page.locator('#day-notes')).toHaveValue('Confirm travel')
+  await expect(page.getByTestId('day-edit-modal')).toContainText('새 공연을 받지')
+  await page.locator('.bhq-modal-head button').click()
+  await toggle.check()
+  await expect(blocked).toContainText('섭외 불가')
+  await expect(blocked).not.toContainText('No fixed gig')
+  await expect(page.locator('[data-date="2027-01-03"]')).toContainText('가능')
+  await expect(summary).not.toContainText('Linked day')
+  await page.getByTestId('cal-view-list').click()
+  await expect(page.locator('.bhq-table')).toContainText('No fixed gig')
+  await toggle.uncheck()
+  await expect(page.locator('.bhq-table')).not.toContainText('No fixed gig')
+  await expect(page.locator('.bhq-table tbody tr')).toHaveCount(3)
 })
 
 test('schedule failures preserve the last successful calendar and pending edits', async ({ page }) => {
@@ -444,7 +556,8 @@ test('range shows exclusions and stops on a concurrent change before saving', as
   await page.getByTestId('range-submit').click()
   await expect(page.getByTestId('range-modal')).toHaveCount(0)
   expect(updates[1].preview[4].status).toBe('Blocked')
-  await expect(page.getByTestId('cal-heading')).toHaveText('2027-08')
+  await expect(page.getByTestId('cal-heading')).toHaveAttribute('data-month', '2027-08')
+  await expect(page.getByTestId('cal-availability')).toBeChecked()
 })
 
 test('inbox reads only the selected alert and opens the right calendar date', async ({ page }) => {
@@ -468,8 +581,9 @@ test('inbox reads only the selected alert and opens the right calendar date', as
   await expect(panel).toContainText('Linus')
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   await panel.getByText('Availability updated').click()
-  await expect(page.getByTestId('cal-heading')).toHaveText('2028-02')
+  await expect(page.getByTestId('cal-heading')).toHaveAttribute('data-month', '2028-02')
   await expect(page.locator('[data-date="2028-02-29"]')).toHaveClass(/notice-date/)
+  await expect(page.getByTestId('cal-availability')).toBeChecked()
   expect(reads[0]).toContain('/9/read?all=false')
   await page.getByTestId('inbox-toggle').click()
   await page.getByTestId('read-all').click()
@@ -481,4 +595,86 @@ test('inbox reads only the selected alert and opens the right calendar date', as
   await page.getByRole('button', { name: 'DE', exact: true }).click()
   await page.getByTestId('inbox-toggle').click()
   await expect(panel).toContainText('Konzert gelöscht')
+})
+
+test('overview keeps long concert names, locations and edit links inside the agenda panel', async ({ page, isMobile }) => {
+  await mockBookingApi(page, { username: 'demo', role: 'ADMIN' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const show = {
+    id: 12, date: '2027-12-19', title: 'Winter Festival / International Concert Series',
+    city: 'LongLocationWithoutSpaces'.repeat(2)
+  }
+  await page.route('**/api/booking/overview?*', route => route.fulfill({
+    json: { success: true, data: { upcomingConcerts: [show], openDays: 0, totalConcerts: 1 } }
+  }))
+  await page.goto('/team/booking/overview')
+  const item = page.locator('.bhq-agenda-item')
+  await expect(item.locator('.bhq-agenda-text strong')).toHaveText(show.title)
+  await expect(item.getByRole('link')).toHaveAttribute('href', '/team/booking/concerts?edit=12')
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of isMobile ? [390, 320] : [1320, 1161]) {
+    await page.setViewportSize({ width, height: 900 })
+    const fits = await item.evaluate(row => {
+      const panel = row.closest('.bhq-panel')
+      const elements = [panel, row, ...row.querySelectorAll('.bhq-agenda-text > *')]
+      return elements.every(el => el.scrollWidth <= el.clientWidth + 1) &&
+        row.querySelector('a').getBoundingClientRect().right <= panel.getBoundingClientRect().right
+    })
+    expect(fits, `Agenda content at ${width}px`).toBe(true)
+  }
+})
+
+test('Booking HQ matches the archive layout and keeps role-specific actions reachable', async ({ page, isMobile }) => {
+  await mockBookingApi(page, { username: 'demo', role: 'ADMIN' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const concerts = [
+    { id: 1, date: '2024-11-07', title: 'November show', kind: 'TWIIIINS' },
+    { id: 2, date: '2024-11-10', title: 'Theatre date', kind: 'Theatre' },
+    { id: 3, date: '2024-11-19', title: 'Unverified', needsReview: true }
+  ]
+  await page.route('**/api/booking/concerts', route => route.fulfill({ json: { success: true, data: concerts } }))
+  await page.goto('/team/booking/overview')
+  const hero = page.getByTestId('overview-hero')
+  await expect(hero.getByRole('heading', { level: 1 })).toHaveAccessibleName('EVERY SHOW. ONE PLACE.')
+  await expect(hero.getByRole('link', { name: /View calendar/ })).toHaveAttribute('href', '/team/booking/calendar')
+  await expect(hero.getByRole('link', { name: /Add a show/ })).toHaveAttribute('href', '/team/booking/concerts?new=1')
+  await expect(hero.locator('p')).toHaveCount(0)
+  await expect(page.getByTestId('overview-stats')).toBeVisible()
+  await expect(page.locator('.bhq-year-bar-row').filter({ hasText: '2024' })).toContainText('1 show')
+  await expect(page.locator('.bhq-topbar')).toHaveCSS('height', isMobile ? '115px' : '70px')
+  await expect(page.locator('.bhq-hero-lines i')).toHaveCount(4)
+  const insights = page.getByTestId('insights-panel')
+  await expect(insights.locator('h3')).toHaveCount(3)
+  await expect(insights.locator('h2')).toHaveText('Show history insights')
+  await page.getByTestId('insights-year-select').selectOption('2024')
+  await expect(insights.locator('h2')).toContainText('1 show')
+  const stats = page.getByTestId('overview-stats')
+  await expect(stats.locator('.bhq-stat-card > span + strong')).toHaveCount(4)
+  await expect(stats.locator('.bhq-stat-card > *')).toHaveCount(8)
+  expect(await stats.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(isMobile ? 2 : 4)
+  if (isMobile) {
+    await expect(page.locator('.bhq-sidebar')).toBeHidden()
+    await expect(page.locator('.bhq-mobile-nav-btn')).toHaveCount(5)
+    await page.locator('.bhq-mobile-nav-btn').last().click()
+    await page.locator('.bhq-mobile-drawer').getByText('Schedule alerts').click()
+  } else {
+    await expect(page.locator('.bhq-sidebar')).toHaveCSS('width', '238px')
+    await page.locator('.bhq-sidebar').getByText('Schedule alerts').click()
+  }
+  await expect(page.getByTestId('inbox-panel')).toContainText('No schedule alerts yet.')
+  await page.getByTestId('inbox-toggle').click()
+  await page.getByTestId('quick-add-btn').click()
+  await page.getByTestId('quick-add-menu').getByText('Add concert').click()
+  await expect(page.getByTestId('concert-modal')).toBeVisible()
+  await page.getByTestId('concert-modal').getByRole('button', { name: 'Close', exact: true }).click()
+  await page.goto('/team/booking/calendar?day=2024-11-07')
+  await expect(page.getByTestId('cal-heading')).toHaveText('November')
+  await expect(page.getByTestId('cal-year')).toHaveValue('2024')
+  const cell = page.locator('[data-date="2024-11-07"]')
+  await expect(cell).toHaveAccessibleName(/November show/)
+  await expect(cell.locator('.bhq-pill')).toHaveCSS('font-size', isMobile ? '0px' : '9px')
+  await expect(cell).toHaveCSS('min-height', isMobile ? '74px' : '107px')
+  await page.getByTestId('cal-view-list').click()
+  await page.locator('.bhq-table tbody tr').filter({ hasText: 'November show' }).getByRole('button').click()
+  await expect(page.locator('#bc-title')).toHaveValue('November show')
 })

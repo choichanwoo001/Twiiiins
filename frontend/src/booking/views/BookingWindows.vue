@@ -2,20 +2,24 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('windowsTitle') }}</h1>
         <p>{{ bt('windowsSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
         <button type="button" class="bhq-btn bhq-btn-primary" :disabled="locked" @click="openCreate" data-testid="add-window-btn">
-          + {{ bt('addWindow') }}
+          ＋ {{ bt('addWindow') }}
         </button>
       </div>
     </div>
-    <ScheduleStatus />
+    <ScheduleStatus inline />
 
     <div v-if="snapshot" class="bhq-filterbar">
-      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <div class="bhq-searchbox"><input v-model="search" type="search" class="bhq-input" :placeholder="bt('searchWindows')" /></div>
+      <select v-model="typeFilter" class="bhq-select" :aria-label="bt('windowStatus')">
+        <option value="">{{ bt('everyType') }}</option>
+        <option v-for="type in types" :key="type" :value="type">{{ type }}</option>
+      </select>
     </div>
 
     <div v-if="snapshot" class="bhq-table-wrap">
@@ -36,8 +40,8 @@
             <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
           </tr>
           <tr v-for="item in filtered" :key="item.id">
-            <td :data-label="bt('windowMonth')"><strong>{{ item.month || '—' }}</strong></td>
-            <td :data-label="bt('windowDates')">{{ item.dates }}</td>
+            <td :data-label="bt('windowMonth')"><span class="bhq-window-month">{{ item.month || '—' }}</span></td>
+            <td :data-label="bt('windowDates')"><strong>{{ item.dates }}</strong></td>
             <td :data-label="bt('windowStatus')">
               <span class="bhq-pill" :class="statusPillClass(item.status)">{{ item.status }}</span>
             </td>
@@ -51,12 +55,16 @@
         </tbody>
       </table>
     </div>
+    <ScheduleStatus v-if="!locked" />
 
     <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="closeModal">
       <div class="bhq-modal" role="dialog" aria-modal="true" data-testid="window-modal">
         <div class="bhq-modal-head">
-          <h2>{{ editingId ? bt('edit') : bt('addWindow') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="closeModal">{{ bt('close') }}</button>
+          <div>
+            <small>{{ editingId ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ editingId ? bt('edit') : bt('addWindow') }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="closeModal">×</button>
         </div>
         <form @submit.prevent="save">
           <div class="bhq-modal-body">
@@ -135,6 +143,8 @@ const bookingStore = useBookingStore()
 const { snapshot, locked, refresh: load } = useScheduleRefresh(() => readSchedule('windows'))
 const items = computed(() => snapshot.value || [])
 const search = ref('')
+const typeFilter = ref('')
+const types = computed(() => [...new Set(items.value.map(item => item.status).filter(Boolean))])
 const modalOpen = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
@@ -147,8 +157,8 @@ function emptyForm() {
 
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return items.value
   return items.value.filter((item) =>
+    (!typeFilter.value || typeFilter.value === item.status) &&
     [item.month, item.dates, item.status, item.occasion, item.area, item.action]
       .some((v) => String(v || '').toLowerCase().includes(q))
   )

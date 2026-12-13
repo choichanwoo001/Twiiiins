@@ -2,6 +2,15 @@
  * Show history insights & utility helpers — matched to TWIIIINS Booking HQ prototype.
  */
 
+// The 2027 Wish Concert List supplied the year in its sheet name for w-1 … w-14.
+// Use the imported ID, never the database row number, and keep the editable value intact.
+export function wishWindowLabel({ externalId, windowLabel }) {
+  const label = windowLabel?.trim()
+  if (!label) return ''
+  if (!/^w-([1-9]|1[0-4])$/.test(externalId) || /(?:19|20|21)\d{2}/.test(label)) return label
+  return `2027 · ${label}`
+}
+
 export const COUNTRY_OPTIONS = [
   '',
   'Germany',

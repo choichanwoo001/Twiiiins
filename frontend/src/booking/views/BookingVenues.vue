@@ -2,31 +2,31 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('venuesTitle') }}</h1>
         <p>{{ bt('venuesSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
         <button type="button" class="bhq-btn bhq-btn-primary" @click="openCreate" data-testid="add-venue-btn">
-          + {{ bt('addVenue') }}
+          ＋ {{ bt('addVenue') }}
         </button>
       </div>
     </div>
 
     <div class="bhq-filterbar">
-      <input v-model="search" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+      <div class="bhq-searchbox"><input v-model="search" type="search" class="bhq-input" :placeholder="bt('searchVenues')" /></div>
     </div>
 
     <div class="bhq-table-wrap">
       <table class="bhq-table">
         <thead>
           <tr>
-            <th>{{ bt('yearLabel') }}</th>
-            <th>{{ bt('name') }}</th>
+            <th>{{ bt('venueName') }}</th>
             <th>{{ bt('concertCity') }}</th>
-            <th>{{ bt('previousDate') }}</th>
-            <th>{{ bt('windowLabel') }}</th>
-            <th>{{ bt('outreach') }}</th>
+            <th>{{ bt('venueYear') }}</th>
+            <th>{{ bt('venuePrevious') }}</th>
+            <th>{{ bt('venueWindow') }}</th>
+            <th>{{ bt('venueOutreach') }}</th>
             <th></th>
           </tr>
         </thead>
@@ -35,8 +35,7 @@
             <td colspan="7" style="text-align: center; color: var(--bhq-muted);">{{ bt('noResults') }}</td>
           </tr>
           <tr v-for="v in filtered" :key="v.id">
-            <td :data-label="bt('yearLabel')">{{ v.yearLabel || '—' }}</td>
-            <td :data-label="bt('name')">
+            <td :data-label="bt('venueName')">
               <strong>{{ v.name }}</strong>
               <div v-if="safeUrl(v.source)">
                 <a :href="safeUrl(v.source)" target="_blank" rel="noopener noreferrer" class="bhq-text-link" style="font-size: 11px;">
@@ -45,9 +44,10 @@
               </div>
             </td>
             <td :data-label="bt('concertCity')">{{ v.city || '—' }}</td>
-            <td :data-label="bt('previousDate')">{{ v.previousDate || '—' }}</td>
-            <td :data-label="bt('windowLabel')">{{ v.windowLabel || '—' }}</td>
-            <td :data-label="bt('outreach')">{{ v.outreach || '—' }}</td>
+            <td :data-label="bt('venueYear')">{{ v.yearLabel || '—' }}</td>
+            <td :data-label="bt('venuePrevious')">{{ v.previousDate || '—' }}</td>
+            <td :data-label="bt('venueWindow')">{{ v.windowLabel || '—' }}</td>
+            <td :data-label="bt('venueOutreach')">{{ v.outreach || '—' }}</td>
             <td><button type="button" class="bhq-btn bhq-btn-sm" @click="openEdit(v)">{{ bt('edit') }}</button></td>
           </tr>
         </tbody>
@@ -57,8 +57,11 @@
     <div v-if="modalOpen" class="bhq-modal-scrim" @click.self="modalOpen = false">
       <div class="bhq-modal" role="dialog" aria-modal="true">
         <div class="bhq-modal-head">
-          <h2>{{ editingId ? bt('edit') : bt('addVenue') }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="modalOpen = false">{{ bt('close') }}</button>
+          <div>
+            <small>{{ editingId ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ editingId ? bt('edit') : bt('addVenue') }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="modalOpen = false">×</button>
         </div>
         <form @submit.prevent="save">
           <div class="bhq-modal-body">
