@@ -85,20 +85,6 @@ public class NewsletterContent {
     public String languageFor(News news, String requested) {
         return languageFor(news.getTitle(), news.getBodyEn(), news.getPdfUrlEn(), news.getTitleDe(), news.getBodyDe(), news.getPdfUrlDe(), requested);
     }
-    public String title(News news, String requested) {
-        return "de".equals(languageFor(news, requested)) ? first(news.getTitleDe(), news.getTitle()) : first(news.getTitle(), news.getTitleDe());
-    }
-    public String pdfUrl(News news, String requested) {
-        return "de".equals(languageFor(news, requested)) ? first(news.getPdfUrlDe(), news.getPdfUrlEn()) : first(news.getPdfUrlEn(), news.getPdfUrlDe());
-    }
-    public String pdfFilename(News news, String requested) {
-        boolean de = "de".equals(languageFor(news, requested));
-        String preferredUrl = de ? news.getPdfUrlDe() : news.getPdfUrlEn();
-        if (preferredUrl != null && !preferredUrl.isBlank()) {
-            return safe(de ? news.getPdfFilenameDe() : news.getPdfFilenameEn());
-        }
-        return safe(de ? news.getPdfFilenameEn() : news.getPdfFilenameDe());
-    }
     private String image(String value, String base, String alt) {
         return "<p style=\"margin:24px 0;\"><img width=\"640\" style=\"display:block;width:100%;max-width:640px;height:auto;border-radius:16px;\" alt=\"" + escape(alt) + "\" src=\"" + escape(url(value, base)) + "\"></p>";
     }
@@ -111,20 +97,34 @@ public class NewsletterContent {
         catch (IllegalArgumentException e) { return path; }
     }
     public String render(News news, String language, String base) {
-        return render(news, language, base, true);
+        return edition(news, language, base, Mailing.ALL).html();
     }
-    String render(News news, String language, String base, boolean useFallback) {
-        SubscriptionService.language(language);
-        String selected = useFallback ? languageFor(news, language) : language;
+
+    NewsletterEdition preview(News news, String language, NewsletterSettings settings) {
+        NewsletterEdition edition = edition(news, language, settings.getPublicUrl(), Mailing.ALL);
+        String html = complete(edition.html(), language, settings, null, null, true);
+        return new NewsletterEdition(edition.title(), html, edition.pdfUrl(), edition.pdfFilename());
+    }
+
+    NewsletterEdition edition(News news, String language, String base, String scope) {
+        boolean useFallback = Mailing.ALL.equals(scope);
+        boolean strict = !useFallback && scope.equals(language);
+        String selected = strict ? language : languageFor(news, language);
         boolean de = "de".equals(selected);
-        String title = useFallback ? title(news, language) : safe(de ? news.getTitleDe() : news.getTitle());
+        String title = safe(de ? news.getTitleDe() : news.getTitle());
+        if (!strict && title.isBlank()) title = safe(de ? news.getTitle() : news.getTitleDe());
+        // Both titles are required by the mailing table, even for a single-language round.
+        if (!useFallback && !strict) return new NewsletterEdition(title, null, null, null);
+
+        String preferredPdf = de ? news.getPdfUrlDe() : news.getPdfUrlEn();
+        boolean pdfDe = useFallback && safe(preferredPdf).isBlank() ? !de : de;
+        String pdf = safe(pdfDe ? news.getPdfUrlDe() : news.getPdfUrlEn());
+        String pdfName = safe(pdfDe ? news.getPdfFilenameDe() : news.getPdfFilenameEn());
         String when = first(de ? news.getEventWhenDe() : news.getEventWhenEn(), useFallback ? (de ? news.getEventWhenEn() : news.getEventWhenDe()) : null);
         String location = first(de ? news.getEventLocationDe() : news.getEventLocationEn(), useFallback ? (de ? news.getEventLocationEn() : news.getEventLocationDe()) : null);
         String label = first(de ? news.getCtaLabelDe() : news.getCtaLabelEn(), useFallback ? (de ? news.getCtaLabelEn() : news.getCtaLabelDe()) : null);
         var body = Jsoup.parseBodyFragment(clean(de ? news.getBodyDe() : news.getBodyEn()));
         body.select("a").attr("style", "color:" + INK + ";text-decoration:underline;");
-        String pdf = useFallback ? pdfUrl(news, language) : safe(de ? news.getPdfUrlDe() : news.getPdfUrlEn());
-        String pdfName = useFallback ? pdfFilename(news, language) : safe(de ? news.getPdfFilenameDe() : news.getPdfFilenameEn());
         String renderedBody = body.body().html();
         if (!pdf.isBlank() && text(renderedBody).replace('\u00a0', ' ').isBlank()) {
             renderedBody = "<p>" + (de
@@ -166,9 +166,10 @@ public class NewsletterContent {
         if (news.getVideoUrls() != null) for (String video : news.getVideoUrls()) {
             if (!video.isBlank()) actions.append("<p>").append(link(url(video, base), de ? "Video ansehen" : "Watch video", INK)).append("</p>");
         }
-        return expand(TEMPLATE, java.util.Map.of("language", selected, "title", escape(title), "hero", images.isEmpty() ? "" : image(images.get(0), base, title),
+        String html = expand(TEMPLATE, java.util.Map.of("language", selected, "title", escape(title), "hero", images.isEmpty() ? "" : image(images.get(0), base, title),
             "details", details, "body", renderedBody, "gallery", gallery.toString(), "actions", actions.toString(),
             "fontBase", fontBase(base)));
+        return new NewsletterEdition(title, html, pdf, pdfName);
     }
     public String complete(String html, String language, NewsletterSettings settings, String view, String unsubscribe, boolean preview) {
         boolean de = "de".equals(language);

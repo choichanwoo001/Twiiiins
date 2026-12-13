@@ -61,11 +61,11 @@ public class NewsletterWorker {
                 + (de ? "Der Link ist 24 Stunden gültig. Falls Sie dies nicht angefordert haben, ignorieren Sie diese E-Mail." : "This link expires in 24 hours. If you did not request this, ignore this email.") + "</p>";
         } else if ("NEWS".equals(delivery.getKind())) {
             Mailing mailing = mailings.findById(delivery.getMailingId()).orElseThrow();
-            boolean de = "de".equals(delivery.getLanguage());
-            title = de ? mailing.getTitleDe() : mailing.getTitleEn();
-            html = de ? mailing.getHtmlDe() : mailing.getHtmlEn();
-            pdfUrl = de ? mailing.getPdfUrlDe() : mailing.getPdfUrlEn();
-            pdfFilename = de ? mailing.getPdfFilenameDe() : mailing.getPdfFilenameEn();
+            NewsletterEdition edition = mailing.edition(delivery.getLanguage());
+            title = edition.title();
+            html = edition.html();
+            pdfUrl = edition.pdfUrl();
+            pdfFilename = edition.pdfFilename();
             String view = mailing.isPublishToNews()
                 ? settings.getPublicUrl() + "/media?section=news&newsId=" + mailing.getNewsId() + "&lang=" + delivery.getLanguage()
                 : null;

@@ -503,6 +503,101 @@ class NewsletterIntegrationTest {
         mvc.perform(get("/api/media/news/" + draft.getId())).andExpect(status().isOk());
     }
 
+    private NewsDto bilingualDraftWithEnglishPdf() {
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setBodyEn("<p>Hello</p>");
+        request.setTitleDe("Deutscher Titel");
+        request.setBodyDe("<p>Hallo</p>");
+        request.setPdfUrlEn("/uploads/file/english.pdf");
+        request.setPdfFilenameEn("Programme.pdf");
+        return news.createNews(request);
+    }
+
+    @Test void previewTestAndAllSubscribersUseTheSameFrozenFallbackAttachment() {
+        Subscriber reader = active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = bilingualDraftWithEnglishPdf();
+        var preview = mailingService.preview(item.getId(), "de");
+        assertEquals("Deutscher Titel", preview.get("title"));
+        assertEquals("/uploads/file/english.pdf", preview.get("pdfUrl"));
+        assertEquals("Programme.pdf", preview.get("pdfFilename"));
+        assertTrue(preview.get("html").toString().contains("Hallo"));
+        mailingService.test(item.getId(), "de", "admin@example.com");
+        mailingService.send(item.getId(), item.getVersion(), false);
+
+        NewsUpdateRequest changed = new NewsUpdateRequest();
+        changed.setTitle("New title");
+        changed.setBodyEn("<p>New body</p>");
+        changed.setPdfUrlEn("/uploads/file/new.pdf");
+        changed.setPdfFilenameEn("New.pdf");
+        news.updateNews(item.getId(), changed);
+        reader.setLanguage("en");
+        subscribers.saveAndFlush(reader);
+
+        var test = worker.claim();
+        assertEquals("[TEST] Deutscher Titel", test.title());
+        assertEquals(preview.get("html"), test.html());
+        assertEquals(preview.get("pdfUrl"), test.pdfUrl());
+        assertEquals(preview.get("pdfFilename"), test.pdfFilename());
+        queue.finish(test.id(), NewsletterQueue.Outcome.ACCEPTED, null);
+        var actual = worker.claim();
+        assertEquals(preview.get("title"), actual.title());
+        assertTrue(actual.html().contains("Hallo"));
+        assertTrue(actual.html().contains("Programme.pdf"));
+        assertTrue(actual.unsubscribe().endsWith("&lang=de"));
+        assertEquals(preview.get("pdfUrl"), actual.pdfUrl());
+        assertEquals(preview.get("pdfFilename"), actual.pdfFilename());
+        verifyNoInteractions(sender);
+    }
+
+    @Test void eachPdfKeepsItsOwnFilenameEvenWhenOneFilenameIsMissing() {
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setTitleDe("Deutscher Titel");
+        request.setPdfUrlEn("/uploads/file/en.pdf");
+        request.setPdfUrlDe("/uploads/file/de.pdf");
+        request.setPdfFilenameDe("Programm.pdf");
+        NewsDto item = news.createNews(request);
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false);
+        assertEquals("/uploads/file/en.pdf", mailing.getPdfUrlEn());
+        assertNull(mailing.getPdfFilenameEn());
+        assertFalse(mailing.getHtmlEn().contains("Programm.pdf"));
+        assertEquals("/uploads/file/de.pdf", mailing.getPdfUrlDe());
+        assertEquals("Programm.pdf", mailing.getPdfFilenameDe());
+        assertTrue(mailing.getHtmlDe().contains("Programm.pdf"));
+    }
+
+    @Test void singleLanguageRequiresOwnContentAndDoesNotBorrowAnAttachment() {
+        active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = bilingualDraftWithEnglishPdf();
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false, "de", null);
+        assertEquals("English title", mailing.getTitleEn());
+        assertNull(mailing.getHtmlEn());
+        assertNull(mailing.getPdfUrlEn());
+        var actual = worker.claim();
+        assertEquals("Deutscher Titel", actual.title());
+        assertTrue(actual.html().contains("Hallo"));
+        assertFalse(actual.html().contains("english.pdf"));
+        assertNull(actual.pdfUrl());
+        assertNull(actual.pdfFilename());
+
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setPdfUrlEn("/uploads/file/english.pdf");
+        request.setTitleDe("Titel");
+        request.setBodyDe("<p>&nbsp;</p>");
+        NewsDto partial = news.createNews(request);
+        assertThrows(IllegalArgumentException.class,
+            () -> mailingService.send(partial.getId(), partial.getVersion(), false, "de", null));
+        assertTrue(mailings.findAllByNewsId(partial.getId()).isEmpty());
+        verifyNoInteractions(sender);
+    }
+
     @Test void idempotentSnapshotUsesRecipientLanguageAndSkipsUnsubscribed() {
         Subscriber en = active("english@example.com", "en"), de = active("deutsch@example.com", "de"); clearNotificationJobs();
         NewsDto item = draft();

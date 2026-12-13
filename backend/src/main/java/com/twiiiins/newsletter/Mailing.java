@@ -11,11 +11,12 @@ import java.util.Set;
 @Entity @Table(name = "newsletter_mailings", uniqueConstraints =
     @UniqueConstraint(name = "newsletter_mailing_scope", columnNames = {"news_id", "audience_language"})) @Getter @Setter
 public class Mailing {
+    static final String ALL = "all";
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false) private Long newsId;
     @Column(name = "audience_language", nullable = false, length = 3)
     @org.hibernate.annotations.ColumnDefault("'all'")
-    private String audienceLanguage = "all";
+    private String audienceLanguage = ALL;
     @JsonIgnore
     @ElementCollection
     @CollectionTable(name = "newsletter_mailing_mailboxes", joinColumns = @JoinColumn(name = "mailing_id"))
@@ -41,4 +42,21 @@ public class Mailing {
     private int skippedCount;
     private int unknownCount;
     private int totalCount;
+
+    void storeEditions(NewsletterEdition en, NewsletterEdition de) {
+        titleEn = en.title();
+        htmlEn = en.html();
+        pdfUrlEn = en.pdfUrl();
+        pdfFilenameEn = en.pdfFilename();
+        titleDe = de.title();
+        htmlDe = de.html();
+        pdfUrlDe = de.pdfUrl();
+        pdfFilenameDe = de.pdfFilename();
+    }
+
+    NewsletterEdition edition(String language) {
+        return "de".equals(language)
+            ? new NewsletterEdition(titleDe, htmlDe, pdfUrlDe, pdfFilenameDe)
+            : new NewsletterEdition(titleEn, htmlEn, pdfUrlEn, pdfFilenameEn);
+    }
 }

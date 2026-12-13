@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
+import static com.twiiiins.newsletter.Mailing.ALL;
 
 @Service @RequiredArgsConstructor
 public class MailingService {
@@ -28,7 +29,6 @@ public class MailingService {
                 && (fingerprint == null || fingerprint.equals(current.fingerprint));
         }
     }
-    private static final String ALL = "all";
     private final java.time.Clock clock;
     private final NewsRepository news;
     private final NewsPublication publication;
@@ -82,18 +82,9 @@ public class MailingService {
         mailing.setNewsId(newsId);
         mailing.setAudienceLanguage(scope);
         mailing.setPublishToNews(publishToNews);
-        mailing.setTitleEn(content.title(item, "en")); mailing.setTitleDe(content.title(item, "de"));
-        boolean all = ALL.equals(scope);
-        if (all || "en".equals(scope)) {
-            mailing.setHtmlEn(content.render(item, "en", settings.getPublicUrl(), all));
-            mailing.setPdfUrlEn(blankToNull(all ? content.pdfUrl(item, "en") : item.getPdfUrlEn()));
-            mailing.setPdfFilenameEn(blankToNull(all ? content.pdfFilename(item, "en") : item.getPdfFilenameEn()));
-        }
-        if (all || "de".equals(scope)) {
-            mailing.setHtmlDe(content.render(item, "de", settings.getPublicUrl(), all));
-            mailing.setPdfUrlDe(blankToNull(all ? content.pdfUrl(item, "de") : item.getPdfUrlDe()));
-            mailing.setPdfFilenameDe(blankToNull(all ? content.pdfFilename(item, "de") : item.getPdfFilenameDe()));
-        }
+        mailing.storeEditions(
+            content.edition(item, "en", settings.getPublicUrl(), scope),
+            content.edition(item, "de", settings.getPublicUrl(), scope));
         mailing.setImages(String.join("\n", item.getImageUrls()));
         mailing.setTotalCount(recipients.size());
         // The opposite language can be queued after individual delivery records expire.
@@ -143,10 +134,6 @@ public class MailingService {
         return Tokens.hash(newsId + "\n" + NewsletterMailboxes.emailKey(subscriber.getEmail()));
     }
 
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
-
     private static String scope(String value) {
         if (value == null || ALL.equals(value)) return ALL;
         SubscriptionService.language(value);
@@ -159,30 +146,29 @@ public class MailingService {
         }
     }
     @Transactional(readOnly = true) public Map<String, Object> preview(Long newsId, String language) {
+        return previewEdition(newsId, language).asPreview();
+    }
+
+    private NewsletterEdition previewEdition(Long newsId, String language) {
         SubscriptionService.language(language);
         News item = news.findById(newsId).orElseThrow(() -> new ResourceNotFoundException("News not found"));
         publication.requireSource(item, News.NEWSLETTER);
-        return Map.of("title", content.title(item, language),
-            "html", content.complete(content.render(item, language, settings.getPublicUrl()), language, settings, null, null, true),
-            "pdfUrl", content.pdfUrl(item, language),
-            "pdfFilename", content.pdfFilename(item, language));
+        return content.preview(item, language, settings);
     }
+
     @Transactional public void test(Long newsId, String language, String email) {
         settings.requireReady();
         if (!settings.getTestRecipients().contains(email)) throw new IllegalArgumentException("Choose a configured test recipient.");
         MailGate gate = gates.lock();
         if (gate.isPaused()) throw new IllegalArgumentException("SMTP is paused.");
-        Map<String, Object> preview = preview(newsId, language);
+        NewsletterEdition preview = previewEdition(newsId, language);
         Delivery delivery = new Delivery();
         delivery.setCreatedAt(clock.instant()); delivery.setNextAttempt(clock.instant());
         delivery.setKind("TEST"); delivery.setEmail(email); delivery.setLanguage(language);
-        delivery.setTestTitle("[TEST] " + preview.get("title")); delivery.setTestHtml((String) preview.get("html"));
-        String pdfUrl = (String) preview.get("pdfUrl");
-        String pdfFilename = (String) preview.get("pdfFilename");
-        if (pdfUrl != null && !pdfUrl.isBlank()) {
-            delivery.setTestPdfUrl(pdfUrl);
-            delivery.setTestPdfFilename(pdfFilename == null || pdfFilename.isBlank() ? null : pdfFilename);
-        }
+        delivery.setTestTitle("[TEST] " + preview.title());
+        delivery.setTestHtml(preview.html());
+        delivery.setTestPdfUrl(preview.pdfUrl());
+        delivery.setTestPdfFilename(preview.pdfFilename());
         deliveries.save(delivery);
     }
 }
