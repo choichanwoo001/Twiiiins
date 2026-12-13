@@ -43,6 +43,13 @@ public class Mailing {
     private int unknownCount;
     private int totalCount;
 
+    enum EditionMode { WITH_FALLBACK, REQUESTED_ONLY, TITLE_ONLY }
+
+    EditionMode modeFor(String language) {
+        if (ALL.equals(audienceLanguage)) return EditionMode.WITH_FALLBACK;
+        return language.equals(audienceLanguage) ? EditionMode.REQUESTED_ONLY : EditionMode.TITLE_ONLY;
+    }
+
     void storeEditions(NewsletterEdition en, NewsletterEdition de) {
         titleEn = en.title();
         htmlEn = en.html();

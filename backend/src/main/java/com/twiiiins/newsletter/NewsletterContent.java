@@ -5,6 +5,7 @@ import org.jsoup.safety.Safelist;
 import org.springframework.stereotype.Component;
 import java.net.URI;
 import com.twiiiins.entity.News;
+import com.twiiiins.newsletter.Mailing.EditionMode;
 
 @Component
 public class NewsletterContent {
@@ -97,24 +98,23 @@ public class NewsletterContent {
         catch (IllegalArgumentException e) { return path; }
     }
     public String render(News news, String language, String base) {
-        return edition(news, language, base, Mailing.ALL).html();
+        return edition(news, language, base, EditionMode.WITH_FALLBACK).html();
     }
 
     NewsletterEdition preview(News news, String language, NewsletterSettings settings) {
-        NewsletterEdition edition = edition(news, language, settings.getPublicUrl(), Mailing.ALL);
+        NewsletterEdition edition = edition(news, language, settings.getPublicUrl(), EditionMode.WITH_FALLBACK);
         String html = complete(edition.html(), language, settings, null, null, true);
         return new NewsletterEdition(edition.title(), html, edition.pdfUrl(), edition.pdfFilename());
     }
 
-    NewsletterEdition edition(News news, String language, String base, String scope) {
-        boolean useFallback = Mailing.ALL.equals(scope);
-        boolean strict = !useFallback && scope.equals(language);
-        String selected = strict ? language : languageFor(news, language);
+    NewsletterEdition edition(News news, String language, String base, EditionMode mode) {
+        boolean useFallback = mode != EditionMode.REQUESTED_ONLY;
+        String selected = useFallback ? languageFor(news, language) : language;
         boolean de = "de".equals(selected);
         String title = safe(de ? news.getTitleDe() : news.getTitle());
-        if (!strict && title.isBlank()) title = safe(de ? news.getTitle() : news.getTitleDe());
+        if (useFallback && title.isBlank()) title = safe(de ? news.getTitle() : news.getTitleDe());
         // Both titles are required by the mailing table, even for a single-language round.
-        if (!useFallback && !strict) return new NewsletterEdition(title, null, null, null);
+        if (mode == EditionMode.TITLE_ONLY) return new NewsletterEdition(title, null, null, null);
 
         String preferredPdf = de ? news.getPdfUrlDe() : news.getPdfUrlEn();
         boolean pdfDe = useFallback && safe(preferredPdf).isBlank() ? !de : de;

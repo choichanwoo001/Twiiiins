@@ -83,8 +83,8 @@ public class MailingService {
         mailing.setAudienceLanguage(scope);
         mailing.setPublishToNews(publishToNews);
         mailing.storeEditions(
-            content.edition(item, "en", settings.getPublicUrl(), scope),
-            content.edition(item, "de", settings.getPublicUrl(), scope));
+            content.edition(item, "en", settings.getPublicUrl(), mailing.modeFor("en")),
+            content.edition(item, "de", settings.getPublicUrl(), mailing.modeFor("de")));
         mailing.setImages(String.join("\n", item.getImageUrls()));
         mailing.setTotalCount(recipients.size());
         // The opposite language can be queued after individual delivery records expire.

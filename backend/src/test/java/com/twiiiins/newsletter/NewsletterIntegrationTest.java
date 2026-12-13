@@ -552,6 +552,22 @@ class NewsletterIntegrationTest {
         verifyNoInteractions(sender);
     }
 
+    @Test void missingStoredPdfFailsBeforeSmtpWithoutSendingAPartialMessage() {
+        active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("PDF issue");
+        request.setPdfUrlEn("/uploads/file/" + UUID.randomUUID() + ".pdf");
+        NewsDto item = news.createNews(request);
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false);
+        tickQueuedMail();
+        Delivery delivery = deliveries.findByMailingIdOrderByIdAsc(mailing.getId()).get(0);
+        assertEquals("FAILED", delivery.getStatus());
+        assertEquals("MAIL_FORMAT", delivery.getErrorCode());
+        verify(sender, never()).send(any(MimeMessage.class));
+    }
+
     @Test void eachPdfKeepsItsOwnFilenameEvenWhenOneFilenameIsMissing() {
         NewsCreateRequest request = new NewsCreateRequest();
         request.setDate(LocalDate.now());
