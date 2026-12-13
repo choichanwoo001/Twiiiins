@@ -34,6 +34,8 @@
 
 ## 실제 연결 전 점검
 
+생성 확인이 끝나기 전에 다른 Google 계정으로 바꾸면 이전 계정의 식별자 해시만 별도 보존한다. 해당 계정으로 돌아왔을 때 본인이 새 달력 생성을 확인하면 이 보류 기록을 삭제한다.
+
 테스트 사용자가 각각 동의한 뒤 하루짜리 공연과 이틀짜리 공연을 등록하고 Google에서 날짜와 개수를 확인한다. 이름과 날짜를 바꾸고 삭제한 다음 개인 일정이 유지되는지 확인한다. 한 계정만 해제하고 나머지 계정은 계속 갱신되는지 확인한다. 자동 테스트에서는 Google 요청과 응답을 모의한다.
 
 [공식 OAuth 웹 서버 가이드](https://developers.google.com/identity/protocols/oauth2/web-server) · [Calendar API 권한](https://developers.google.com/workspace/calendar/api/auth) · [Google OAuth 토큰 만료 조건](https://developers.google.com/identity/protocols/oauth2#expiration)

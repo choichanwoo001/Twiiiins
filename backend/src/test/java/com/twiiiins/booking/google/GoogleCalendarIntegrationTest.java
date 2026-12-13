@@ -90,6 +90,16 @@ class GoogleCalendarIntegrationTest {
         assertEquals("CHECK_CREATION", worker.status(id).failure());
         Long stale = worker.status(id).confirmationVersion();
         worker.disconnect(id);
+        when(google.exchange(eq("uncertain"), anyString())).thenReturn(new GoogleCalendarClient.Grant(
+                Tokens.hash("different-google"), "other@example.org", "other-refresh"));
+        connect("uncertain", begin("uncertain"), 200);
+        assertNull(worker.status(id).failure());
+        worker.disconnect(id);
+        when(google.exchange(eq("uncertain"), anyString())).thenReturn(new GoogleCalendarClient.Grant(
+                Tokens.hash("uncertain"), "uncertain@example.org", "uncertain-refresh"));
+        connect("uncertain", begin("uncertain"), 200);
+        assertEquals("CHECK_CREATION", worker.status(id).failure());
+        worker.disconnect(id);
         connect("uncertain", begin("uncertain"), 200);
         worker.tick();
         verify(google).createCalendar("uncertain-access");

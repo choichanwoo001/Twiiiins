@@ -27,6 +27,7 @@ class GoogleCalendarService {
     private final GoogleCalendarSettings settings;
     private final GoogleCalendarClient client;
     private final GoogleCalendarLinks links;
+    private final UnconfirmedCalendars unconfirmed;
     private final BookingConcertRepository concerts;
     private final UserRepository users;
     private final ObjectMapper json;
@@ -54,6 +55,7 @@ class GoogleCalendarService {
             var link = links.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
             if (link.encryptedToken == null || link.calendarId != null || !CHECK_CREATION.equals(link.failure)
                     || !link.version.equals(version)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            unconfirmed.deleteById(link.subjectHash);
             link.failure = null;
             links.saveAndFlush(link);
         }
@@ -85,8 +87,11 @@ class GoogleCalendarService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Google account conflict");
             }
             if (!grant.subjectHash().equals(link.subjectHash)) {
+                if (CHECK_CREATION.equals(link.failure)) {
+                    unconfirmed.saveAndFlush(new UnconfirmedCalendar(link.subjectHash));
+                }
                 link.calendarId = null;
-                link.failure = null;
+                link.failure = unconfirmed.existsById(grant.subjectHash()) ? CHECK_CREATION : null;
                 link.firstDay = LocalDate.now(clock.withZone(ZoneId.of("Europe/Berlin")));
             }
             link.userId = id;

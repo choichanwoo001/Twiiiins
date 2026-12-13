@@ -225,6 +225,10 @@ CREATE TABLE IF NOT EXISTS booking_notifications (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Per-user OAuth grants are excluded from Booking HQ exports and restores.
+CREATE TABLE IF NOT EXISTS booking_google_unconfirmed (
+  subject_hash VARCHAR(64) PRIMARY KEY
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS booking_google_calendars (
   user_id BIGINT PRIMARY KEY,
   subject_hash VARCHAR(64) NOT NULL UNIQUE,
