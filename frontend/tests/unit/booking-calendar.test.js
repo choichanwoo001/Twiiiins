@@ -1,5 +1,40 @@
 import { describe, it, expect } from 'vitest'
-import { isLeapYear, daysInMonth, firstWeekdayMondayZero, buildMonthGrid, effectiveDayStatus, overlappingShows } from '../../src/booking/calendarUtils'
+import {
+  isLeapYear, daysInMonth, firstWeekdayMondayZero, buildMonthGrid, buildCalendarMonth,
+  effectiveDayStatus, overlappingShows
+} from '../../src/booking/calendarUtils'
+
+describe('Booking calendar month', () => {
+  it('lists each show once and includes all its dates across month boundaries', () => {
+    const encore = { date: '2028-02-29', endDate: '2028-03-01', title: 'Encore' }
+    const tour = { date: '2028-01-31', endDate: '2028-02-29', title: 'Tour' }
+    const shows = [encore, tour, { date: '2028-01-31' }, { date: '2028-03-01' }, { date: null }]
+    const { cells, concerts } = buildCalendarMonth(2028, 2, shows, {}, false)
+    expect(concerts).toEqual([tour, encore])
+    expect(cells.filter(cell => cell.hasHistory)).toHaveLength(29)
+    expect(cells.find(cell => cell.day === 1).shows).toEqual([tour])
+    expect(cells.find(cell => cell.day === 29).note).toBe('Encore · Tour')
+    expect(shows[0]).toBe(encore)
+  })
+
+  it('only hides a matching day for confirmed shows and keeps the original day editable', () => {
+    const fixed = { date: '2027-01-01', status: 'Fixed', title: 'Original' }
+    const pending = { date: '2027-01-02', status: 'Fixed', title: 'Standalone' }
+    const blocked = { date: '2027-01-03', status: 'Blocked', title: 'Unavailable' }
+    const records = { [blocked.date]: blocked, [pending.date]: pending, [fixed.date]: fixed }
+    const shows = [
+      { date: fixed.date, title: 'Confirmed' },
+      { date: pending.date, title: 'Review', needsReview: true }
+    ]
+    const hidden = buildCalendarMonth(2027, 1, shows, records, false)
+    const visible = buildCalendarMonth(2027, 1, shows, records, true)
+    expect(hidden.days).toEqual([pending])
+    expect(visible.days).toEqual([pending, blocked])
+    expect(visible.cells.find(cell => cell.day === 1)).toMatchObject({ visibleDay: null, note: 'Confirmed' })
+    expect(visible.cells.find(cell => cell.day === 3).note).toBe('')
+    expect(records[fixed.date].title).toBe('Original')
+  })
+})
 
 describe('Booking day status and concert dates', () => {
   it('prefers confirmed bookings over stale availability and preserves other explicit states', () => {

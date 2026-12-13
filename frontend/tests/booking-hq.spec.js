@@ -401,6 +401,68 @@ test('calendar focuses on shows and unlinked fixed dates while keeping availabil
   await expect(page.locator('.bhq-table tbody tr')).toHaveCount(3)
 })
 
+test('a delayed day save keeps the next date’s draft open', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const path = '/api/booking/days/2027-01-09'
+  await page.route('**' + path, async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.goto('/team/booking/calendar')
+  const first = page.locator('[data-date="2027-01-09"]')
+  await first.click()
+  await page.locator('#day-status').selectOption('Hold')
+  await page.locator('#day-title').fill('Soundcheck')
+  const saving = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(path))
+  await page.getByTestId('day-save-btn').click()
+  await saving
+  try {
+    await page.getByTestId('day-edit-modal').locator('.bhq-close-btn').click()
+    await page.locator('[data-date="2027-01-10"]').click()
+    await page.locator('#day-title').fill('Travel draft')
+  } finally {
+    release()
+  }
+  await expect(first).toContainText('Soundcheck')
+  await expect(page.getByTestId('day-save-btn')).toBeEnabled()
+  await expect(page.locator('#day-title')).toHaveValue('Travel draft')
+})
+
+test('calendar retries a conflicting day deletion with the latest version', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const date = '2027-01-09'
+  let days = [{ date, title: 'Rehearsal', status: 'Hold', version: 0 }]
+  const versions = []
+  await page.route('**/api/booking/days?*', route => route.fulfill({ json: { success: true, data: days } }))
+  await page.route('**/api/booking/days/' + date + '**', route => {
+    const req = route.request()
+    expect(req.method()).toBe('DELETE')
+    versions.push(new URL(req.url()).searchParams.get('version'))
+    if (versions.length === 1) {
+      days = [{ ...days[0], version: 1, title: 'Updated rehearsal' }]
+      return route.fulfill({ status: 409, json: { success: false, data: days[0] } })
+    }
+    days = []
+    return route.fulfill({ json: { success: true, data: null } })
+  })
+  await page.goto('/team/booking/calendar?availability=1')
+  const cell = page.locator('[data-date="' + date + '"]')
+  await expect(cell).toContainText('Rehearsal')
+  await cell.click()
+  await page.getByTestId('day-clear-btn').click()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.locator('#day-title')).toHaveValue('Updated rehearsal')
+  await page.getByTestId('day-clear-btn').click()
+  await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
+  await expect(cell).toBeEnabled()
+  await expect(cell).toHaveText('9')
+  expect(versions).toEqual(['0', '1'])
+})
+
 test('schedule failures preserve the last successful calendar and pending edits', async ({ page }) => {
   await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
   await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))

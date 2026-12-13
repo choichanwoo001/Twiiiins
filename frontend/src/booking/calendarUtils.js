@@ -67,14 +67,49 @@ export function effectiveDayStatus(day) {
   return status
 }
 
+// Booking dates are ISO calendar dates. Both ends of a multi-day show are inclusive.
+export function concertOverlaps(concert, start, end = start) {
+  return Boolean(concert?.date && concert.date <= end && (concert.endDate || concert.date) >= start)
+}
+
+function calendarNote(shows, day) {
+  if (shows.length) return shows.map(show => show.title).join(' · ')
+  if (!day || ['Open', 'Blocked', 'Not specified'].includes(day.status)) return ''
+  return day.title || day.city || ''
+}
+
+export function buildCalendarMonth(year, month, concerts, daysByIso, showAvailability) {
+  const first = formatIsoDate(year, month, 1)
+  const last = formatIsoDate(year, month, daysInMonth(year, month))
+  const monthConcerts = concerts.filter(show => concertOverlaps(show, first, last))
+  const days = []
+  const cells = buildMonthGrid(year, month).map(cell => {
+    if (cell.dim) return cell
+    const shows = monthConcerts.filter(show => concertOverlaps(show, cell.iso))
+    const record = daysByIso[cell.iso]
+    // A confirmed show replaces the day badge, but never the editable record.
+    const fixed = record?.status === 'Fixed'
+    const visibleDay = record && (showAvailability || fixed) && !shows.some(show => !show.needsReview)
+      ? record : null
+    if (visibleDay) days.push(visibleDay)
+    return {
+      ...cell, shows, visibleDay,
+      hasHistory: shows.length > 0 || fixed,
+      note: calendarNote(shows, visibleDay)
+    }
+  })
+  // Keep the original order within each cell. Only the summary and list sort by start date.
+  monthConcerts.sort((a, b) => a.date.localeCompare(b.date))
+  return { cells, concerts: monthConcerts, days }
+}
+
 export function overlappingShows(concerts, form, editingId) {
   if (!form.date || form.needsReview || (form.endDate && form.endDate < form.date)) return []
   const original = concerts.find(c => c.id === editingId)
   if (original && !original.needsReview && original.date === form.date &&
       (original.endDate || '') === (form.endDate || '')) return []
   return concerts
-    .filter(c => c.id !== editingId && !c.needsReview && c.date && c.date <= (form.endDate || form.date) &&
-      (c.endDate || c.date) >= form.date)
+    .filter(c => c.id !== editingId && !c.needsReview && concertOverlaps(c, form.date, form.endDate || form.date))
     .sort((a, b) => a.id - b.id)
     .map(({ id, version, date, endDate, title, city }) => ({ id, version, date, endDate, title, city }))
 }
