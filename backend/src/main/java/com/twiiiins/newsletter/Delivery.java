@@ -23,6 +23,7 @@ public class Delivery {
     @Column(length = 2048) @JsonIgnore private String testPdfUrl;
     @Column(length = 255) @JsonIgnore private String testPdfFilename;
     private int attempts;
+    @JsonIgnore private int preparationFailures;
     private String errorCode;
     private Instant createdAt = Instant.now();
     private Instant nextAttempt = Instant.now();

@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS newsletter_deliveries (
 );
 CALL newsletter_add_column('newsletter_deliveries', 'test_pdf_url', 'VARCHAR(2048) NULL');
 CALL newsletter_add_column('newsletter_deliveries', 'test_pdf_filename', 'VARCHAR(255) NULL');
+CALL newsletter_add_column('newsletter_deliveries', 'preparation_failures', 'INT NOT NULL DEFAULT 0');
 DROP PROCEDURE newsletter_add_column;
 CREATE TABLE IF NOT EXISTS newsletter_attempts (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, delivery_id BIGINT, attempted_at DATETIME(6),

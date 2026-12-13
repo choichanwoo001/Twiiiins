@@ -83,13 +83,10 @@ public class NewsletterWorker {
         return new Envelope(delivery.getId(), delivery.getEmail(), title, html, unsubscribe, pdfUrl, pdfFilename);
     }
 
-    @Scheduled(initialDelayString = "${app.newsletter.worker-initial-delay:30000}", fixedDelay = 1000)
-    public void tick() {
-        if (!settings.ready()) return;
-        Envelope envelope = claim();
-        if (envelope == null) return;
-        Outcome result = Outcome.ACCEPTED;
-        String errorCode = null;
+    private record PreparedMail(Long id, JavaMailSender sender, jakarta.mail.internet.MimeMessage message) {}
+
+    private PreparedMail prepareMail(Delivery delivery, Subscriber subscriber) {
+        Envelope envelope = prepareEnvelope(delivery, subscriber);
         try {
             JavaMailSender sender = senders.getObject();
             var message = sender.createMimeMessage();
@@ -122,7 +119,21 @@ public class NewsletterWorker {
                 message.setContent(alternative);
             }
             if (envelope.unsubscribe() != null) message.setHeader("List-Unsubscribe", "<" + envelope.unsubscribe() + ">");
-            sender.send(message);
+            return new PreparedMail(envelope.id(), sender, message);
+        } catch (Exception ex) {
+            throw new MailPreparationException("Could not prepare newsletter", ex);
+        }
+    }
+
+    @Scheduled(initialDelayString = "${app.newsletter.worker-initial-delay:30000}", fixedDelay = 1000)
+    public void tick() {
+        if (!settings.ready()) return;
+        PreparedMail mail = queue.claim(this::prepareMail);
+        if (mail == null) return;
+        Outcome result = Outcome.ACCEPTED;
+        String errorCode = null;
+        try {
+            mail.sender().send(mail.message());
         } catch (Exception e) {
             if (hasCause(e, MailAuthenticationException.class) || smtpCode(e) == 535) { result = Outcome.AUTH; errorCode = "SMTP_AUTH"; }
             else if (smtpCode(e) >= 400 && smtpCode(e) < 500) { result = Outcome.TRANSIENT; errorCode = "SMTP_" + smtpCode(e); }
@@ -130,9 +141,9 @@ public class NewsletterWorker {
             else if (hasCause(e, org.eclipse.angus.mail.util.MailConnectException.class)) { result = Outcome.TRANSIENT; errorCode = "SMTP_CONNECT"; }
             else if (hasCause(e, MailParseException.class) || hasCause(e, MailPreparationException.class)) { result = Outcome.FAILED; errorCode = "MAIL_FORMAT"; }
             else { result = Outcome.UNKNOWN; errorCode = "SMTP_RESULT_UNKNOWN"; }
-            log.warn("Newsletter delivery {}: {}", envelope.id(), errorCode); // Never log recipient addresses or token links.
+            log.warn("Newsletter delivery {}: {}", mail.id(), errorCode); // Never log recipient addresses or token links.
         }
-        queue.finish(envelope.id(), result, errorCode);
+        queue.finish(mail.id(), result, errorCode);
     }
     private boolean hasCause(Throwable e, Class<?> type) {
         if (type.isInstance(e)) return true;

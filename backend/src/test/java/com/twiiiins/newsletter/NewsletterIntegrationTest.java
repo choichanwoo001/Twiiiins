@@ -563,8 +563,9 @@ class NewsletterIntegrationTest {
         Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false);
         tickQueuedMail();
         Delivery delivery = deliveries.findByMailingIdOrderByIdAsc(mailing.getId()).get(0);
-        assertEquals("FAILED", delivery.getStatus());
-        assertEquals("MAIL_FORMAT", delivery.getErrorCode());
+        assertEquals("WAITING", delivery.getStatus());
+        assertEquals("MAIL_PREPARATION", delivery.getErrorCode());
+        assertEquals(0, attempts.count());
         verify(sender, never()).send(any(MimeMessage.class));
     }
 
@@ -922,11 +923,46 @@ class NewsletterIntegrationTest {
 
     @Test void failedEnvelopePreparationLeavesTheDeliveryWaitingWithoutConsumingAnAttempt() {
         active("render-failure@example.com", "en");
-        assertThrows(IllegalStateException.class, () -> queue.claim((delivery, subscriber) -> {
+        Long first = deliveries.findAll().get(0).getId();
+        active("healthy@example.com", "en");
+        assertNull(queue.claim((delivery, subscriber) -> {
             throw new IllegalStateException("Test render failure");
         }));
         assertEquals(0, attempts.count());
-        assertEquals("WAITING", deliveries.findAll().get(0).getStatus());
+        Delivery waiting = deliveries.findById(first).orElseThrow();
+        assertEquals("WAITING", waiting.getStatus());
+        assertNotEquals(first, worker.claim().id());
+        waiting.setNextAttempt(Instant.EPOCH);
+        deliveries.save(waiting);
+        assertEquals(first, worker.claim().id());
+        assertEquals(0, deliveries.findById(first).orElseThrow().getPreparationFailures());
+    }
+
+    @Test void preparationFailureStopsAfterThreeRetriesAndManualRetryStartsFresh() {
+        active("retry@example.com", "en");
+        clearNotificationJobs();
+        NewsDto item = draft();
+        mailingService.send(item.getId(), item.getVersion());
+        Delivery delivery = deliveries.findAll().get(0);
+        for (int seconds : new int[]{60, 300, 1500, 0}) {
+            delivery.setNextAttempt(Instant.EPOCH);
+            deliveries.save(delivery);
+            Instant before = Instant.now();
+            assertNull(queue.claim((d, subscriber) -> { throw new IllegalStateException(); }));
+            delivery = deliveries.findById(delivery.getId()).orElseThrow();
+            if (seconds > 0) {
+                assertEquals("WAITING", delivery.getStatus());
+                assertFalse(delivery.getNextAttempt().isBefore(before.plusSeconds(seconds).minusMillis(1)));
+                assertFalse(delivery.getNextAttempt().isAfter(Instant.now().plusSeconds(seconds).plusMillis(1)));
+            }
+        }
+        assertEquals("FAILED", delivery.getStatus());
+        assertEquals(0, delivery.getAttempts());
+        assertEquals(0, attempts.count());
+        assertNotNull(delivery.getFinishedAt());
+        assertNull(worker.claim());
+        queue.retry(delivery.getId());
+        assertEquals(0, deliveries.findById(delivery.getId()).orElseThrow().getPreparationFailures());
         assertNotNull(worker.claim());
     }
     @Test void smtpMessageContainsPlainAndHtmlAndSingleRecipient() throws Exception {
