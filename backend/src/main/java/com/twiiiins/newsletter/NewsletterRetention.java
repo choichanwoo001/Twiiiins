@@ -34,6 +34,11 @@ class NewsletterRetention {
         transactions.executeWithoutResult(tx -> sessions.deleteExpired(now));
         transactions.executeWithoutResult(tx -> attempts.deleteByAttemptedAtBefore(cutoff));
         drain(() -> expireSubscribers(now));
+        drain(() -> {
+            var expired = subscribers.findByConfirmationExpiresBeforeOrderById(now, BATCH);
+            expired.forEach(Subscriber::clearConfirmation);
+            return expired.size();
+        });
         drain(() -> expireDeliveries(cutoff));
     }
 
@@ -49,19 +54,12 @@ class NewsletterRetention {
     }
 
     private int expireSubscribers(Instant now) {
-        var expired = subscribers.expired(now.minus(7, ChronoUnit.DAYS), now.minus(30, ChronoUnit.DAYS), now, BATCH);
+        var expired = subscribers.expired(now.minus(7, ChronoUnit.DAYS), now.minus(30, ChronoUnit.DAYS), BATCH);
         var removed = new ArrayList<Long>();
         for (Subscriber subscriber : expired) {
-            boolean pending = "PENDING".equals(subscriber.getStatus());
-            boolean inactive = "UNSUBSCRIBED".equals(subscriber.getStatus()) || "EXCLUDED".equals(subscriber.getStatus());
-            if ((pending && subscriber.getUpdatedAt().isBefore(now.minus(7, ChronoUnit.DAYS)))
-                    || (inactive && subscriber.getUpdatedAt().isBefore(now.minus(30, ChronoUnit.DAYS)))) {
-                if (inactive) mailboxes.beforeRemoval(subscriber, now);
-                removed.add(subscriber.getId());
-                subscribers.delete(subscriber);
-            } else {
-                subscriber.clearConfirmation();
-            }
+            if (!"PENDING".equals(subscriber.getStatus())) mailboxes.beforeRemoval(subscriber, now);
+            removed.add(subscriber.getId());
+            subscribers.delete(subscriber);
         }
         if (!removed.isEmpty()) {
             deliveries.deleteConfirmations(removed);

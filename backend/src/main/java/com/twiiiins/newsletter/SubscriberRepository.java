@@ -9,11 +9,11 @@ public interface SubscriberRepository extends JpaRepository<Subscriber, Long> {
         select s from Subscriber s
         where (s.status = 'PENDING' and s.updatedAt < :pending)
            or (s.status in ('UNSUBSCRIBED','EXCLUDED') and s.updatedAt < :removed)
-           or s.confirmationExpires < :now
         order by s.id
         """)
     List<Subscriber> expired(java.time.Instant pending, java.time.Instant removed,
-                             java.time.Instant now, org.springframework.data.domain.Pageable page);
+                             org.springframework.data.domain.Pageable page);
+    List<Subscriber> findByConfirmationExpiresBeforeOrderById(java.time.Instant now, org.springframework.data.domain.Pageable page);
     Optional<Subscriber> findByEmail(String email);
     Optional<Subscriber> findByEmailKey(String emailKey);
     List<Subscriber> findByEmailKeyIsNullOrderById();
