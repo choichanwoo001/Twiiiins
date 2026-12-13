@@ -5,17 +5,24 @@
         <strong>{{ item.label }} · {{ labels[item.state] }}</strong>
         <span v-if="item.detail">{{ item.detail }}</span>
       </p>
-      <button v-if="item.state !== 'pending'" type="button" :aria-label="`${item.label} 알림 닫기`" @click="dismiss(item.id)">닫기</button>
+      <div v-if="item.state !== 'pending'">
+        <button v-if="item.retry" type="button" :disabled="item.retrying" @click="retry(item)">목록 다시 불러오기</button>
+        <button type="button" :aria-label="`${item.label} 알림 닫기`" @click="dismiss(item.id)">닫기</button>
+      </div>
     </div>
   </section>
 </template>
 <script setup>
 import { adminRequestStatus as status, dismissAdminRequest as dismiss } from '../../../composables/useAdminRequestStatus'
 const labels = { pending: '처리 중…', success: '성공', failure: '실패', cancelled: '취소됨' }
+async function retry(item) {
+  item.retrying = true
+  try { await item.retry() } finally { item.retrying = false }
+}
 </script>
 <style scoped>
 .admin-request-status { position:sticky;top:0;z-index:20;margin:.75rem;max-height:35vh;overflow:auto; }
-.operation { display:flex;align-items:start;justify-content:space-between;gap:1rem;padding:.75rem 1rem;border:1px solid #536e87;background:#eef5fb;color:#173550; }
+.operation { display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:1rem;padding:.75rem 1rem;border:1px solid #536e87;background:#eef5fb;color:#173550; }
 .operation + .operation { margin-top:.25rem; }
 .operation.success { background:#eef8f1;border-color:#427653;color:#184629; }
 .operation.failure { background:#fff0ef;border-color:#a44138;color:#79251e; }
