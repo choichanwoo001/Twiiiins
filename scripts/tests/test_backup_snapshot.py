@@ -46,6 +46,19 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(first.exists())
         backup.verify(self.root / 'monthly' / first.name)
 
+    def test_damaged_previous_manifest_does_not_block_a_new_snapshot(self):
+        first = self.create(1)
+        (first / 'manifest.json').write_text('{')
+        second = self.create(2)
+        self.assertFalse((first / 'uploads/other.pdf').samefile(second / 'uploads/other.pdf'))
+        backup.verify(second)
+
+    def test_check_restored_counts_against_stable_baseline(self):
+        baseline = dict(before={'users': '3'}, after={'users': '3'})
+        backup.compare(baseline, {'users': '3'})
+        with self.assertRaisesRegex(ValueError, 'users'):
+            backup.compare(baseline, {'users': '2'})
+
     def test_reject_empty_dump_and_corrupt_files(self):
         good = self.create(2)
         with self.assertRaisesRegex(ValueError, 'Empty'):

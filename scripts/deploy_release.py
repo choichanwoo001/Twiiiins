@@ -41,7 +41,7 @@ def switch(release):
     link.replace(DIST)
 
 
-def save_previous(stage):
+def save_previous(stage, legacy):
     previous = DIST.resolve(strict=True)
     if not (previous / 'index.html').is_file():
         raise RuntimeError('No previous release to restore')
@@ -60,7 +60,7 @@ def save_previous(stage):
     for path in (stage / 'scripts').iterdir():
         if path.is_file() and (Path('scripts') / path.name).is_file():
             install(Path('scripts') / path.name, backup / 'scripts' / path.name)
-    (backup / 'frontend').write_text(str(previous))
+    (backup / 'frontend').write_text(str(legacy.resolve() if legacy else previous))
     (backup / 'override.yml').write_text('services:\n  backend:\n    image: twiiiins-backend:prev\n')
     backup.rename(PENDING)
 
@@ -81,7 +81,19 @@ def verify(guard, monitor):
             '--max-consecutive-failures', '3', '--max-5xx', '5')
 
 
-def recover(guard):
+def renew_certificate():
+    compose('up', '-d', '--force-recreate', 'certbot')
+    for _ in range(12):
+        try:
+            compose('exec', '-T', '--interactive=false', 'certbot', 'test', '-e', '/tmp/certbot-renew-ok')
+            break
+        except subprocess.CalledProcessError:
+            time.sleep(5)
+    else:
+        raise RuntimeError('Certificate check failed')
+
+
+def recover():
     previous = Path((PENDING / 'frontend').read_text())
     for path in PENDING.rglob('*'):
         name = path.relative_to(PENDING)
@@ -92,8 +104,8 @@ def recover(guard):
     compose('-f', 'docker-compose.yml', '-f', str(PENDING / 'override.yml'),
             'up', '-d', '--no-deps', '--pull', 'never', '--wait', '--wait-timeout', '180', 'backend')
     compose('up', '-d', '--force-recreate', '--no-deps', 'nginx')
-    compose('up', '-d', '--force-recreate', 'certbot')
-    verify(guard, monitor=False)
+    renew_certificate()
+    verify(Path('scripts'), monitor=False)
     finish()
     print('Previous release restored and verified. Database unchanged by rollback.', flush=True)
 
@@ -130,22 +142,14 @@ def activate(stage, release):
     compose('up', '-d', '--force-recreate', '--no-deps', 'nginx')
     run('docker', 'run', '--rm', '-v', str(Path('aws/nginx/data/certbot/www').resolve()) + ':/var/www/certbot',
         'alpine:3.20', 'mkdir', '-p', '/var/www/certbot/.well-known/acme-challenge')
-    compose('up', '-d', '--force-recreate', 'certbot')
-    for _ in range(12):
-        try:
-            compose('exec', '-T', '--interactive=false', 'certbot', 'test', '-e', '/tmp/certbot-renew-ok')
-            break
-        except subprocess.CalledProcessError:
-            time.sleep(5)
-    else:
-        raise RuntimeError('Certificate check failed')
+    renew_certificate()
     run('/bin/bash', 'scripts/twiiiins-db-backup.sh')
     verify(stage / 'scripts', monitor=True)
 
 
 def deploy(stage, release_id):
     if PENDING.exists():
-        recover(stage / 'scripts')
+        recover()
     if not re.fullmatch('[a-f0-9]{40}-[0-9]+-[0-9]+', release_id):
         raise ValueError('Invalid release ID')
     RELEASES.mkdir(parents=True, exist_ok=True)
@@ -155,22 +159,18 @@ def deploy(stage, release_id):
     run('tar', '-xzpf', stage / 'frontend-dist.tar.gz', '-C', release)
     if not (release / 'index.html').stat().st_size:
         raise RuntimeError('Missing frontend artifact')
-    if not DIST.is_symlink():
-        # Preserve the original directory on legacy hosts.
-        legacy = RELEASES / ('legacy-' + release_id)
-        DIST.rename(legacy)
-        try:
-            switch(legacy)
-        except BaseException:
-            legacy.rename(DIST)
-            raise
-    save_previous(stage)
+    legacy = None if DIST.is_symlink() else RELEASES / ('legacy-' + release_id)
+    save_previous(stage, legacy)
     try:
+        if legacy:
+            # Both sides of the rename are recoverable through the persistent marker.
+            DIST.rename(legacy)
+            switch(legacy)
         activate(stage, release)
         finish()
     except BaseException:
         if PENDING.exists():
-            recover(stage / 'scripts')
+            recover()
         raise
     protected = {release.resolve(), Path((PREVIOUS / 'frontend').read_text())}
     older = sorted(RELEASES.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -190,7 +190,7 @@ if __name__ == '__main__':
         signal.signal(sig, interrupted)
     if sys.argv[1:] == ['--recover']:
         if PENDING.exists():
-            recover(Path('scripts'))
+            recover()
     else:
         incoming = Path(sys.argv[1])
         deploy(incoming, sys.argv[2])

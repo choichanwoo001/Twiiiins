@@ -61,8 +61,26 @@ class DeployTest(unittest.TestCase):
                 for name in (*release.CONFIG, 'scripts/site-smoke.py'):
                     self.assertEqual(Path(name).read_text(), 'old')
                 self.assertFalse(release.PENDING.exists())
-                self.assertIn('site-smoke', self.calls[-1])
+                self.assertEqual(self.calls[-1], 'python3 scripts/site-smoke.py https://twiiiins.com')
+                self.assertTrue(any('certbot-renew-ok' in call for call in self.calls))
                 self.assertTrue(any('override.yml' in call for call in self.calls))
+
+    def test_legacy_crash_between_rename_and_symlink(self):
+        release.DIST.unlink()
+        self.old.rename(release.DIST)
+        legacy = release.RELEASES / 'legacy-first'
+        release.save_previous(self.stage, legacy)
+        release.DIST.rename(legacy)
+        release.recover()
+        self.assertEqual((release.DIST / 'index.html').read_text(), 'working')
+        self.assertFalse(release.PENDING.exists())
+
+    def test_unverified_certificate_preserves_pending_marker(self):
+        release.save_previous(self.stage, None)
+        self.fail = 'certbot-renew-ok'
+        with self.assertRaises(InterruptedError):
+            release.recover()
+        self.assertTrue(release.PENDING.exists())
 
     def test_recovery_failure_survives_restart_and_same_sha_redeployment(self):
         self.fail = 'site-smoke'

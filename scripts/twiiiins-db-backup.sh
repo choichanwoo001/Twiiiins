@@ -18,11 +18,12 @@ flock -w 240 9
 trap 'rm -f "${TMP_FILE}"' EXIT
 
 cd "${APP_DIR}"
+before="$(python3 scripts/backup_snapshot.py summary)"
 docker compose exec -T --interactive=false db sh -c \
   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction --routines --triggers --hex-blob --no-tablespaces "$MYSQL_DATABASE"' \
   | gzip -9 > "${TMP_FILE}"
 
 test -s "${TMP_FILE}"
 gzip -t "${TMP_FILE}"
-python3 scripts/backup_snapshot.py create "$BACKUP_ROOT" "twiiiins-$STAMP" "$TMP_FILE" "$APP_DIR/uploads"
+python3 scripts/backup_snapshot.py create "$BACKUP_ROOT" "twiiiins-$STAMP" "$TMP_FILE" "$APP_DIR/uploads" "$before"
 echo "[twiiiins-db-backup] Database and upload snapshot verified"

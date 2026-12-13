@@ -4,6 +4,8 @@ on:
   schedule:
     # 19:00 UTC == 04:00 KST (Asia/Seoul)
     - cron: '0 19 * * *'
+    # Independent freshness check at 10:30 KST, including a missed overnight schedule.
+    - cron: '30 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,6 +22,7 @@ jobs:
     steps:
       - name: Run MySQL backup on OCI host
         env:
+          CHECK_ONLY: ${{ github.event.schedule == '30 1 * * *' }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_SSH_KEY: ${{ secrets.EC2_PRIVATE_KEY }}
@@ -31,6 +34,11 @@ jobs:
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/deploy_key' EXIT
 
+          if [ "$CHECK_ONLY" = "true" ]; then
+            ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" \
+              'cd ~/twiiiins/Twiiiins && flock -s -w 900 .deploy.lock python3 scripts/backup_snapshot.py check "$HOME/twiiiins/backups/daily"'
+            exit 0
+          fi
           ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'EOF'
             set -euo pipefail
             exec 8>"$HOME/twiiiins/Twiiiins/.deploy.lock"
