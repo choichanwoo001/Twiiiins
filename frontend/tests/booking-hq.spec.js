@@ -822,3 +822,36 @@ test('Booking HQ matches the archive layout and keeps role-specific actions reac
   await page.locator('.bhq-table tbody tr').filter({ hasText: 'November show' }).getByRole('button').click()
   await expect(page.locator('#bc-title')).toHaveValue('November show')
 })
+
+test('deleted day keeps the draft across a failed refetch and requires explicit new draft and save', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  const date = '2027-01-09'
+  const writes = []
+  let failLookup = true
+  await page.route('**/api/booking/days?*', route => {
+    if (route.request().url().includes('from=') && writes.length && failLookup) {
+      failLookup = false
+      return route.fulfill({ status: 503, json: { success: false } })
+    }
+    const data = writes.length ? [] : [{ date, title: 'Original', status: 'Hold', version: 3 }]
+    return route.fulfill({ json: { success: true, data } })
+  })
+  await page.route('**/api/booking/days/' + date, route => {
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) return route.fulfill({ status: 409, json: { success: false, error: { code: 'VERSION_CONFLICT' } } })
+    return route.fulfill({ json: { success: true, data: { ...writes[1], version: 0, date } } })
+  })
+  await page.goto('/team/booking/calendar?availability=1')
+  await page.locator('[data-date="' + date + '"]').click()
+  await page.locator('#day-title').fill('Keep me')
+  await page.getByTestId('day-save-btn').click()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.getByTestId('day-save-btn')).toBeDisabled()
+  await page.getByTestId('conflict-load-latest-btn').click()
+  await expect(page.locator('#day-title')).toHaveValue('Keep me')
+  expect(writes).toHaveLength(1)
+  await page.getByTestId('day-save-btn').click()
+  await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
+  expect(writes.map(item => item.version)).toEqual([3, null])
+})

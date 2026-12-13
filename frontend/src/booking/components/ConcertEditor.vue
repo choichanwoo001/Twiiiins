@@ -19,7 +19,7 @@
         </div>
         <div class="bhq-modal-foot">
           <button type="button" class="bhq-btn" :disabled="saving" @click="overlaps = []">{{ bt('goBack') }}</button>
-          <button type="button" class="bhq-btn bhq-btn-primary" :disabled="saving || locked"
+          <button type="button" class="bhq-btn bhq-btn-primary" :disabled="saving || locked || Boolean(conflict)"
             data-testid="confirm-overlap" @click="save(true)">{{ bt('saveAnyway') }}</button>
         </div>
       </template>
@@ -27,7 +27,7 @@
         <div class="bhq-modal-body">
           <ScheduleStatus inline />
           <ConflictBanner
-            :visible="Boolean(conflictLatest)"
+            :visible="Boolean(conflict)" :state="conflict?.state" @retry="lookup"
             @load-latest="applyConflictLatest"
             @cancel-edit="closeModal"
           />
@@ -85,13 +85,13 @@
         </div>
         <div class="bhq-modal-foot">
           <div>
-            <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving || locked" @click="removeItem">
+            <button v-if="editingId" type="button" class="bhq-btn bhq-btn-danger" :disabled="saving || locked || Boolean(conflict)" @click="removeItem">
               {{ bt('delete') }}
             </button>
           </div>
           <div style="display: flex; gap: 8px;">
             <button type="button" class="bhq-btn" :disabled="saving" @click="closeModal">{{ bt('cancel') }}</button>
-            <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked" data-testid="concert-save-btn">
+            <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked || Boolean(conflict)" data-testid="concert-save-btn">
               {{ bt('save') }}
             </button>
           </div>
@@ -102,6 +102,7 @@
 </template>
 
 <script setup>
+import { useScheduleConflict } from '../useScheduleConflict'
 import ScheduleStatus from './ScheduleStatus.vue'
 import { ref } from 'vue'
 import { useRefreshStatus } from '../useScheduleRefresh'
@@ -115,14 +116,14 @@ import { COUNTRY_OPTIONS, SHOW_TYPE_OPTIONS, CONCERT_KIND_OPTIONS } from '../ins
 
 const { locked } = useRefreshStatus()
 const props = defineProps({ items: { type: Array, required: true } })
-const emit = defineEmits(['saved', 'refresh', 'conflict', 'close'])
+const emit = defineEmits(['saved', 'refresh', 'close'])
 const bookingStore = useBookingStore()
 const calendarDay = ref(null)
 const modalOpen = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
 const overlaps = ref([])
-const conflictLatest = ref(null)
+const { conflict, handleConflict, lookup } = useScheduleConflict()
 const form = ref(emptyForm())
 
 function emptyForm(initialDate = '') {
@@ -144,7 +145,7 @@ function emptyForm(initialDate = '') {
 function openCreate(initialDate = '', day = null) {
   calendarDay.value = day
   editingId.value = null
-  conflictLatest.value = null
+  conflict.value = null
   form.value = emptyForm(initialDate)
   if (day) Object.assign(form.value, { title: day.title, city: day.city, notes: day.notes })
   modalOpen.value = true
@@ -170,7 +171,7 @@ function populateForm(item) {
 function openEdit(item) {
   calendarDay.value = null
   editingId.value = item.id
-  conflictLatest.value = null
+  conflict.value = null
   populateForm(item)
   modalOpen.value = true
 }
@@ -179,24 +180,33 @@ function closeModal() {
   overlaps.value = []
   modalOpen.value = false
   emit('close')
-  conflictLatest.value = null
+  conflict.value = null
 }
 
 function applyConflictLatest() {
-  if (!conflictLatest.value) return
+  const latest = conflict.value.latest
+  if (calendarDay.value) {
+    // The conflict concerns the linked day. Keep the concert form intact.
+    calendarDay.value = latest ? { ...latest } : { ...calendarDay.value, version: null }
+  } else if (latest) {
+    populateForm(latest)
+  } else {
+    editingId.value = null
+    form.value.version = null
+    delete form.value.externalId
+  }
+  conflict.value = null
   emit('refresh')
-  populateForm(conflictLatest.value)
-  conflictLatest.value = null
 }
 
 async function save(confirmed) {
-  if (locked.value || saving.value) return
+  if (locked.value || saving.value || conflict.value) return
   if (!confirmed) {
     overlaps.value = overlappingShows(props.items, form.value, editingId.value)
     if (overlaps.value.length) return
   }
   saving.value = true
-  conflictLatest.value = null
+  conflict.value = null
   const payload = {
     ...form.value,
     acknowledged: overlaps.value,
@@ -218,12 +228,10 @@ async function save(confirmed) {
       return
     }
     overlaps.value = []
-    if (calendarDay.value && err.response?.status === 409 && err.response.data?.data) {
-      emit('conflict', err.response.data.data)
-      closeModal()
-    } else if (err.response?.status === 409 && err.response?.data?.data) {
-      conflictLatest.value = err.response.data.data
-    } else {
+    const handled = calendarDay.value
+      ? await handleConflict(err, 'days', form.value.date)
+      : await handleConflict(err, 'concerts', editingId.value)
+    if (!handled) {
       bookingStore.showToast(err.response?.data?.error?.message || 'Save failed')
     }
   } finally {
@@ -232,7 +240,7 @@ async function save(confirmed) {
 }
 
 async function removeItem() {
-  if (locked.value) return
+  if (locked.value || saving.value || conflict.value) return
   if (!editingId.value || !window.confirm(bt('deleteShowConfirm'))) return
   saving.value = true
   try {
@@ -242,9 +250,7 @@ async function removeItem() {
     bookingStore.showToast(bt('delete'))
     closeModal()
   } catch (err) {
-    if (err.response?.status === 409 && err.response?.data?.data) {
-      conflictLatest.value = err.response.data.data
-    } else {
+    if (!await handleConflict(err, 'concerts', editingId.value)) {
       bookingStore.showToast(err.response?.data?.error?.message || 'Delete failed')
     }
   } finally {

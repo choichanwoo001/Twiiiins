@@ -1,6 +1,6 @@
 <template>
   <ConcertEditor ref="concertEditor" :items="items" @saved="concertSaved" @refresh="refresh"
-    @close="editingConcert = false" @conflict="dayConflict" />
+    @close="editingConcert = false" />
   <div v-if="selectedDate && !editingConcert" class="bhq-modal-scrim" @click.self="closeDay">
     <div class="bhq-modal" role="dialog" aria-modal="true" data-testid="day-edit-modal">
       <div class="bhq-modal-head">
@@ -25,7 +25,7 @@
           </div>
 
           <ConflictBanner
-            :visible="Boolean(conflictLatest)"
+            :visible="Boolean(conflict)" :state="conflict?.state" @retry="lookup"
             @load-latest="applyConflictLatest"
             @cancel-edit="closeDay"
           />
@@ -74,19 +74,19 @@
               v-if="hasExistingRecord && !hasConfirmed"
               type="button"
               class="bhq-btn bhq-btn-danger"
-              :disabled="saving || locked"
+              :disabled="saving || locked || Boolean(conflict)"
               @click="persistDay('clear')"
               data-testid="day-clear-btn"
             >
               {{ bt('clearDay') }}
             </button>
-            <button v-if="!registering" type="button" class="bhq-btn" :disabled="locked" @click="addConcert">
+            <button v-if="!registering" type="button" class="bhq-btn" :disabled="locked || saving || Boolean(conflict)" @click="addConcert">
               ＋ {{ bt('addShowOnDate') }}
             </button>
           </div>
           <div style="display: flex; gap: 8px;">
             <button type="button" class="bhq-btn" @click="closeDay">{{ bt('cancel') }}</button>
-            <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked" data-testid="day-save-btn">
+            <button type="submit" class="bhq-btn bhq-btn-primary" :disabled="saving || locked || Boolean(conflict)" data-testid="day-save-btn">
               {{ registering ? bt('addConcert') : bt('save') }}
             </button>
           </div>
@@ -97,6 +97,7 @@
 </template>
 
 <script setup>
+import { useScheduleConflict } from '../useScheduleConflict'
 import { computed, ref } from 'vue'
 import apiClient from '../../api/axios'
 import { concertOverlaps, DAY_STATUS_OPTIONS, effectiveDayStatus } from '../calendarUtils'
@@ -116,7 +117,7 @@ const editingConcert = ref(false)
 const selectedDate = ref('')
 const hasExistingRecord = ref(false)
 const saving = ref(false)
-const conflictLatest = ref(null)
+const { conflict, handleConflict, lookup } = useScheduleConflict()
 const form = ref(null)
 
 const shows = computed(() => props.items.filter(show => concertOverlaps(show, selectedDate.value)))
@@ -140,7 +141,7 @@ function dayForm(record) {
 
 function openDay(iso, record) {
   selectedDate.value = iso
-  conflictLatest.value = null
+  conflict.value = null
   hasExistingRecord.value = Boolean(record)
   form.value = dayForm(record)
   if (hasConfirmed.value) form.value.status = 'Fixed'
@@ -148,7 +149,7 @@ function openDay(iso, record) {
 
 function closeDay() {
   selectedDate.value = ''
-  conflictLatest.value = null
+  conflict.value = null
 }
 
 function addConcert() {
@@ -166,22 +167,18 @@ function concertSaved() {
   refresh()
 }
 
-function dayConflict(latest) {
-  conflictLatest.value = latest
+function applyConflictLatest() {
+  const latest = conflict.value.latest
+  emit('update-day', selectedDate.value, latest || null)
+  hasExistingRecord.value = Boolean(latest)
+  if (latest) form.value = dayForm(latest)
+  else form.value.version = null
+  conflict.value = null
   refresh()
 }
 
-function applyConflictLatest() {
-  const latest = conflictLatest.value
-  if (!latest) return
-  emit('update-day', selectedDate.value, latest)
-  hasExistingRecord.value = true
-  form.value = dayForm(latest)
-  conflictLatest.value = null
-}
-
 async function persistDay(action) {
-  if (locked.value || saving.value) return
+  if (locked.value || saving.value || conflict.value) return
   const clear = action === 'clear'
   if (!clear && registering.value) return addConcert()
   const date = selectedDate.value
@@ -189,7 +186,7 @@ async function persistDay(action) {
   const revealAvailability = !hasConfirmed.value
   const path = '/booking/days/' + date
   saving.value = true
-  conflictLatest.value = null
+  conflict.value = null
   try {
     if (clear) {
       const params = draft.version !== null ? { version: draft.version } : {}
@@ -205,10 +202,8 @@ async function persistDay(action) {
     // A different draft may have opened while the request was in flight.
     if (form.value === draft) closeDay()
   } catch (err) {
-    if (err.response?.status === 409 && err.response.data?.data) {
-      if (form.value === draft) conflictLatest.value = err.response.data.data
-      if (!clear) refresh()
-    } else {
+    if (form.value !== draft || selectedDate.value !== date) return
+    if (!await handleConflict(err, 'days', date)) {
       bookingStore.showToast(err.response?.data?.error?.message || (clear ? 'Delete failed' : 'Save failed'))
     }
   } finally {
