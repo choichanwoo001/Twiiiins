@@ -24,8 +24,9 @@ public class BookingNotificationService {
                   LocalDate startDate, LocalDate endDate, String status, int changedDays) {}
     public record Inbox(List<BookingNotification> items, long unread) {}
 
-    void concert(Authentication auth, String kind, BookingConcert concert, LocalDate previous, LocalDate previousEnd) {
-        publish(auth, new Change(kind, concert.getTitle(), previous, previousEnd,
+    void concert(Authentication auth, String kind, BookingConcert concert, ConcertPeriod previous) {
+        publish(auth, new Change(kind, concert.getTitle(),
+                previous == null ? null : previous.start(), previous == null ? null : previous.end(),
                 concert.getDate(), concert.getEndDate(), null, 0));
     }
 

@@ -18,7 +18,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.*;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -138,9 +137,8 @@ class GoogleCalendarService {
             LocalDate firstDay = link.firstDay;
             List<GoogleCalendarClient.Show> shows = concerts.findAllByOrderByDateDescIdDesc().stream()
                     .filter(c -> !c.isNeedsReview())
-                    .filter(c -> !Objects.requireNonNullElse(c.getEndDate(), c.getDate()).isBefore(firstDay))
-                    .map(c -> new GoogleCalendarClient.Show(c.getId(), c.getTitle(), Objects.toString(c.getCity(), ""),
-                            c.getDate().toString(), Objects.requireNonNullElse(c.getEndDate(), c.getDate()).plusDays(1).toString()))
+                    .filter(c -> c.period().endsOnOrAfter(firstDay))
+                    .map(GoogleCalendarClient.Show::from)
                     .toList();
             String hash = Tokens.hash(json.writeValueAsString(shows));
             if (hash.equals(link.snapshotHash) && link.failure == null &&

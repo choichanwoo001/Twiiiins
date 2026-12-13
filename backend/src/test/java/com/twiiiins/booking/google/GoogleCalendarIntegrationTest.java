@@ -103,7 +103,7 @@ class GoogleCalendarIntegrationTest {
         assertFalse(row.encryptedToken.contains("refresh-dowon"));
         row.userId = second;
         assertThrows(IllegalStateException.class, () -> settings.decrypt(row));
-        LocalDate date = LocalDate.now().plusDays(25);
+        LocalDate date = row.firstDay.plusDays(25);
         var gig = new BookingConcert();
         gig.setTitle("Festival");
         gig.setCity("Berlin");
@@ -121,13 +121,22 @@ class GoogleCalendarIntegrationTest {
         past.setDate(date.minusYears(1));
         concerts.save(past);
 
+        var ongoing = new BookingConcert();
+        ongoing.setTitle("Tour");
+        ongoing.setDate(row.firstDay.minusDays(2));
+        ongoing.setEndDate(row.firstDay);
+        ongoing = concerts.save(ongoing);
+        var firstDayShow = new GoogleCalendarClient.Show(ongoing.getId(), "Tour", "",
+                row.firstDay.minusDays(2).toString(), row.firstDay.plusDays(1).toString());
+
         worker.tick();
         worker.tick();
         var expected = new GoogleCalendarClient.Show(gig.getId(), "Festival", "Berlin",
                 date.toString(), date.plusDays(2).toString());
         for (String name : List.of("dowon", "linus", "shaggy")) {
-            verify(google).reconcile("access-" + name, "calendar-" + name, List.of(expected));
+            verify(google).reconcile("access-" + name, "calendar-" + name, List.of(expected, firstDayShow));
         }
+        concerts.delete(ongoing);
         mvc.perform(delete(PATH).header("Authorization", "Bearer shaggy")).andExpect(status().isOk());
         verify(google).revoke("refresh-shaggy");
         var inactive = users.findById(second).orElseThrow();
@@ -158,6 +167,8 @@ class GoogleCalendarIntegrationTest {
         assertNull(worker.status(users.findByUsername("shaggy").orElseThrow().getId()).failure());
         worker.tick();
         assertNull(worker.status(first).failure());
+        verify(google).reconcile("access-dowon", "calendar-dowon", List.of(new GoogleCalendarClient.Show(
+                change.getId(), "Encore", "", date.toString(), date.plusDays(1).toString())));
         verify(google, times(1)).createCalendar("access-dowon");
         doThrow(new GoogleCalendarClient.CalendarMissing()).when(google)
                 .reconcile("access-dowon", "calendar-dowon", List.of());

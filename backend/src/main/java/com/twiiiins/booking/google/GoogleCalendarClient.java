@@ -1,6 +1,7 @@
 package com.twiiiins.booking.google;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.twiiiins.booking.BookingConcert;
 import com.twiiiins.security.Tokens;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -91,6 +92,13 @@ class GoogleCalendarClient {
     }
 
     record Show(long id, String summary, String location, String start, String end) {
+        static Show from(BookingConcert concert) {
+            var period = concert.period();
+            // Google uses an exclusive end for all-day events.
+            return new Show(concert.getId(), concert.getTitle(), Objects.toString(concert.getCity(), ""),
+                    period.start().toString(), period.lastDay().plusDays(1).toString());
+        }
+
         Map<String,Object> event() {
             return Map.of("summary", summary, "location", location, "start", Map.of("date", start),
                     "end", Map.of("date", end), "extendedProperties", Map.of("private",

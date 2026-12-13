@@ -2,12 +2,14 @@ package com.twiiiins.booking;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.twiiiins.dto.LoginRequest;
 import com.twiiiins.entity.User;
 import com.twiiiins.entity.UserRole;
 import com.twiiiins.repository.ConcertRepository;
 import com.twiiiins.repository.ContactRepository;
 import com.twiiiins.repository.UserRepository;
 import com.twiiiins.security.AdminSessionRepository;
+import com.twiiiins.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -56,6 +58,7 @@ class BookingHqIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UserRepository userRepository;
     @Autowired AdminSessionRepository sessionRepository;
+    @Autowired AuthService authService;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired BookingDayRepository dayRepo;
     @Autowired BookingConcertRepository bookingConcertRepo;
@@ -129,6 +132,26 @@ class BookingHqIntegrationTest {
                 .andExpect(jsonPath("$.data.items[1].kind").value("MOVED"))
                 .andExpect(jsonPath("$.data.items[1].previousDate").value(first.toString()))
                 .andExpect(jsonPath("$.data.items[1].previousEnd").value("2028-07-16"));
+    }
+
+    @Test
+    void leapDayConcertIncludesBothEndsAcrossMonths() throws Exception {
+        String auth = "Bearer " + bookingToken;
+        String path = "/api/booking/concerts";
+        mvc.perform(post(path).header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date", "2028-02-29", "endDate", "2028-03-01", "title", "Tour"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.period").doesNotExist());
+        for (String date : List.of("2028-02-29", "2028-03-01")) {
+            assertTrue(dayRepo.findById(LocalDate.parse(date)).orElseThrow().isFixed());
+            mvc.perform(post(path).header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(Map.of("date", date, "title", "Encore"))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("CONCERT_OVERLAP"));
+        }
+        assertEquals(2, dayRepo.count());
+        mvc.perform(post(path).header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date", "2028-03-02", "title", "Next day"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.endDate").doesNotExist());
+        assertEquals(3, dayRepo.count());
     }
 
     private JsonNode preview(Map<String, Object> range) throws Exception {
@@ -257,9 +280,10 @@ class BookingHqIntegrationTest {
         ensureUser("dowon_test", "AdminPass123!", UserRole.ADMIN);
         ensureUser("shaggy_test", "BookingPass123!", UserRole.BOOKING);
 
-        superToken = loginAndGetToken("chanwoo_test", "SuperPass123!", true);
-        adminToken = loginAndGetToken("dowon_test", "AdminPass123!", false);
-        bookingToken = loginAndGetToken("shaggy_test", "BookingPass123!", false);
+        // Fixture setup should not consume the HTTP login quota shared by this test context.
+        superToken = authService.login(new LoginRequest("chanwoo_test", "SuperPass123!", true)).getToken();
+        adminToken = authService.login(new LoginRequest("dowon_test", "AdminPass123!")).getToken();
+        bookingToken = authService.login(new LoginRequest("shaggy_test", "BookingPass123!")).getToken();
     }
 
     private void ensureUser(String username, String rawPassword, UserRole role) {
