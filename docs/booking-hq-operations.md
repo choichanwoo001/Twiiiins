@@ -51,3 +51,10 @@ python3 scripts/backup_snapshot.py rehearse "$snapshot"
 - Python 3.9 이상이 필요하다. check는 최신 세트가 30시간 이내인지와 SQL 압축·파일별 SHA-256을 검사한다. 배포 전 생성한 SQL 단독 파일에는 적용되지 않는다.
 - rehearse는 네트워크·호스트 포트·호스트 볼륨이 없는 일회용 MySQL 8 컨테이너에 복원한다. 메모리가 충분한 격리 장비에서 12개 테이블의 건수와 감사·알림 최신 시각을 백업 시점과 비교한다. 필요하면 새 비공개 작업 디렉터리에서 `cp -a "$snapshot/uploads" ./uploads`로 복사하고 이미지와 PDF를 확인한다. 운영 DB에 직접 덮어쓰지 않는다.
 - 정기적으로 별도 장비에서 관리하는 GPG 공개키만 가져와 지문을 대조한다. `python3 scripts/backup_snapshot.py export "$snapshot" "$FINGERPRINT" /비공개경로/backup.tar.gpg`로 암호화하고 외부 보관소에는 암호문만 옮긴다. 자동 전송은 없다. 개인키와 Google 토큰 암호화 키는 별도 보관한다. 격리 장비의 빈 비공개 디렉터리에서 `gpg --decrypt /비공개경로/backup.tar.gpg | tar -xf -` 후 해당 디렉터리로 rehearse를 반복한다.
+
+## 6. 기존 OCI 배포 복구
+
+- 기존 운영 인스턴스 갱신용이다. 정상 화면과 실행 중인 백엔드, 기존 설정이 없는 최초 설치에서는 전환 전에 멈춘다. OCI에는 Python 3.9 이상, flock, curl, Docker Compose v2의 `--wait` 지원이 필요하다.
+- Actions는 배포를 직렬화한다. OCI의 별도 작업은 SSH 연결이 끊겨도 배포 검증을 마친다. Actions가 중단되면 서버의 비공개 `.incoming-<SHA>-<실행번호>-<시도>/deploy.log` 및 `.deploy-pending`을 확인한다. 배포 중 로그는 외부에 공유하지 않는다.
+- 백엔드 정지 후 SQL 사본을 만든다. 마이그레이션·인증서·백업·공개 경로 검사·3분 감시가 실패하면 이전 프런트와 실행 이미지, 설정을 복구하고 공개 경로를 다시 검사한다. 성공 후에도 직전 릴리스는 유지한다. DB 자동 복원은 수행하지 않는다. 스키마가 이전 버전과 호환되지 않으면 신규 배포를 보류하고 SQL 사본으로 격리 복원을 먼저 검증한다.
+- 강제 종료 또는 복구 실패로 `.deploy-pending`이 남으면 다음 배포는 복구부터 재시도한다. 현재 배포가 끝난 뒤 운영 앱 디렉터리에서 `flock -n .deploy.lock python3 scripts/deploy_release.py --recover`로 재시도할 수도 있다. 첫 적용 도중 스크립트 설치 전에 멈췄다면 해당 실행의 `.incoming-…/scripts/deploy_release.py`를 사용한다. 복구가 확인되기 전에는 표시 디렉터리를 지우지 않는다.

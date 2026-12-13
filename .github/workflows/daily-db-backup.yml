@@ -33,6 +33,8 @@ jobs:
 
           ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" << 'EOF'
             set -euo pipefail
+            exec 8>"$HOME/twiiiins/Twiiiins/.deploy.lock"
+            flock -w 900 8
             sed -i 's/\r$//' "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
             chmod 700 "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
             /bin/bash "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
