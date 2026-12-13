@@ -86,38 +86,21 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { usePrivateLists } from '../usePrivateLists'
+import { ref, computed } from 'vue'
+import { useBookingDirectory } from '../usePrivateLists'
 import { bt } from '../i18n'
 import PrivateRecordEditor from '../components/PrivateRecordEditor.vue'
 import { mailLink, phoneLink } from '../insightsUtils'
 
-const route = useRoute()
-const router = useRouter()
-const editor = ref(null)
 const newContact = { organization: '', city: '', person: '', role: '', email: '', phone: '', notes: '', reference: '' }
-const { contacts, reload } = usePrivateLists('contacts')
+const { items, editor, reload } = useBookingDirectory('contacts')
 const search = ref('')
 
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return contacts.value
-  return contacts.value.filter((c) =>
+  if (!q) return items.value
+  return items.value.filter((c) =>
     [c.organization, c.person, c.role, c.city, c.email, c.phone, c.notes, c.reference].some((x) => String(x || '').toLowerCase().includes(q))
   )
-})
-
-function checkQueryOpen() {
-  if (route.query.new === '1') {
-    editor.value.open()
-    router.replace({ path: route.path })
-  }
-}
-
-watch(() => route.query, checkQueryOpen)
-onMounted(() => {
-  reload()
-  checkQueryOpen()
 })
 </script>

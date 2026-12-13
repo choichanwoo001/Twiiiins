@@ -65,7 +65,7 @@ async function persist(action) {
   const path = '/booking/' + props.resource
   const options = { handleErrorLocally: true }
   saving.value = true
-  latest.value = null
+  // Keep the last conflict available if a retry fails before returning a newer record.
   try {
     if (action === 'delete') {
       await apiClient.delete(path + '/' + draft.id, { ...options, params: { version: draft.version } })

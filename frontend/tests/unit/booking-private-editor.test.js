@@ -42,6 +42,12 @@ describe.each(cases)('%s editor', (resource, view, field, defaults) => {
     if (resource === 'leads') await page.get('.bhq-tab:last-child').trigger('click')
   }
 
+  async function switchToNewDraft() {
+    await page.get('.bhq-close-btn').trigger('click')
+    await page.get('.bhq-head-actions button').trigger('click')
+    await page.get('input[required]').setValue('Next draft')
+  }
+
   it('uses fresh defaults and reloads after creating a record', async () => {
     await openPage()
     await page.get('.bhq-head-actions button').trigger('click')
@@ -70,6 +76,9 @@ describe.each(cases)('%s editor', (resource, view, field, defaults) => {
     await page.get('.bhq-btn-danger').trigger('click')
     await flushPromises()
     expect(api.delete).toHaveBeenCalledWith(path + '/5', expect.objectContaining({ params: { version: 1 } }))
+    api.delete.mockRejectedValueOnce(new Error('offline'))
+    await page.get('.bhq-btn-danger').trigger('click')
+    await flushPromises()
     await page.get('[data-testid="conflict-load-latest-btn"]').trigger('click')
     await page.get('.bhq-btn-danger').trigger('click')
     await flushPromises()
@@ -83,9 +92,7 @@ describe.each(cases)('%s editor', (resource, view, field, defaults) => {
     let reject
     api.put.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
     await page.get('form').trigger('submit')
-    await page.get('.bhq-close-btn').trigger('click')
-    await page.get('.bhq-head-actions button').trigger('click')
-    await page.get('input[required]').setValue('Next draft')
+    await switchToNewDraft()
     reject(conflict(latest))
     await flushPromises()
     expect(page.find('[data-testid="conflict-banner"]').exists()).toBe(false)
@@ -102,9 +109,7 @@ describe.each(cases)('%s editor', (resource, view, field, defaults) => {
     await page.get('form').trigger('submit')
     expect(api.put).toHaveBeenCalledTimes(1)
     expect(page.get('.bhq-btn-danger').element.disabled).toBe(true)
-    await page.get('.bhq-close-btn').trigger('click')
-    await page.get('.bhq-head-actions button').trigger('click')
-    await page.get('input[required]').setValue('Next draft')
+    await switchToNewDraft()
     finish()
     await flushPromises()
     expect(api.get).toHaveBeenCalledWith(path, expect.anything())

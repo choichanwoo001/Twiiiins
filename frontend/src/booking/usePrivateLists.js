@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '../api/axios'
 
 // Wishes and festival leads share a page and refresh together after either editor saves.
@@ -23,4 +24,20 @@ export function usePrivateLists(...resources) {
   }
 
   return { ...lists, reload }
+}
+
+// The contacts and venues directories both accept the quick-add link ?new=1.
+export function useBookingDirectory(resource) {
+  const route = useRoute()
+  const router = useRouter()
+  const editor = ref(null)
+  const { [resource]: items, reload } = usePrivateLists(resource)
+
+  onMounted(reload)
+  watch([editor, () => route.query.new], ([dialog, create]) => {
+    if (!dialog || create !== '1') return
+    dialog.open()
+    router.replace({ path: route.path })
+  })
+  return { items, reload, editor }
 }
