@@ -32,7 +32,9 @@ class GoogleCalendarService {
     private final ObjectMapper json;
     private final Clock clock;
 
-    record Status(boolean configured, boolean connected, String email, Instant syncedAt, String failure) {}
+    private static final String CHECK_CREATION = "CHECK_CREATION";
+    record Status(boolean configured, boolean connected, String email, Instant syncedAt, String failure,
+                  Long confirmationVersion) {}
     private record Pending(String session, String state, String verifier, Instant expires) {}
     private final Map<Long, Pending> pending = new ConcurrentHashMap<>();
     // Single backend instance. Serialize changes for the same member without locking concert writes.
@@ -43,7 +45,18 @@ class GoogleCalendarService {
         var link = links.findById(id).orElse(null);
         boolean connected = link != null && link.encryptedToken != null;
         return new Status(settings.configured(), connected, connected ? link.email : null,
-                connected ? link.syncedAt : null, connected ? link.failure : null);
+                connected ? link.syncedAt : null, connected ? link.failure : null,
+                connected && CHECK_CREATION.equals(link.failure) ? link.version : null);
+    }
+
+    void confirmCreation(Long id, Long version) {
+        synchronized (lock(id)) {
+            var link = links.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+            if (link.encryptedToken == null || link.calendarId != null || !CHECK_CREATION.equals(link.failure)
+                    || !link.version.equals(version)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            link.failure = null;
+            links.saveAndFlush(link);
+        }
     }
 
     String start(Long id, AuthSessionContext session) {
@@ -73,13 +86,14 @@ class GoogleCalendarService {
             }
             if (!grant.subjectHash().equals(link.subjectHash)) {
                 link.calendarId = null;
+                link.failure = null;
                 link.firstDay = LocalDate.now(clock.withZone(ZoneId.of("Europe/Berlin")));
             }
             link.userId = id;
             link.subjectHash = grant.subjectHash();
             link.email = grant.email();
             link.encryptedToken = settings.encrypt(id, grant.refreshToken());
-            link.failure = null;
+            if (!CHECK_CREATION.equals(link.failure)) link.failure = null;
             link.snapshotHash = null;
             link.syncedAt = null;
             links.saveAndFlush(link);
@@ -102,7 +116,7 @@ class GoogleCalendarService {
             link.email = null;
             link.snapshotHash = null;
             link.syncedAt = null;
-            link.failure = null;
+            if (!CHECK_CREATION.equals(link.failure)) link.failure = null;
             links.saveAndFlush(link);
             return revoked;
         }
@@ -124,6 +138,7 @@ class GoogleCalendarService {
                 synchronized (lock(id)) {
                     GoogleCalendarLink link = links.findById(id).orElse(null);
                     if (link != null && link.encryptedToken != null && !"RECONNECT".equals(link.failure)
+                            && !CHECK_CREATION.equals(link.failure)
                             && users.findById(id).filter(u -> u.isActive()).isPresent()) sync(link);
                 }
             } catch (RuntimeException ex) {
@@ -145,7 +160,20 @@ class GoogleCalendarService {
                     link.syncedAt.isAfter(clock.instant().minus(Duration.ofHours(12)))) return;
             String access = client.refresh(settings.decrypt(link));
             if (link.calendarId == null) {
-                link.calendarId = client.createCalendar(access);
+                // Commit before POST. A lost response or process crash must not replay a creation.
+                link.failure = CHECK_CREATION;
+                link = links.saveAndFlush(link);
+                try {
+                    link.calendarId = client.createCalendar(access);
+                } catch (RestClientResponseException rejected) {
+                    if (java.util.Set.of(400, 401, 403, 429).contains(rejected.getStatusCode().value())) {
+                        throw rejected;
+                    }
+                    return;
+                } catch (RuntimeException unknown) {
+                    return;
+                }
+                link.failure = null;
                 link = links.saveAndFlush(link);
             }
             client.reconcile(access, link.calendarId, shows);

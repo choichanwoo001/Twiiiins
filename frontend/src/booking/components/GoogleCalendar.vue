@@ -14,7 +14,8 @@
         <template v-else>
           <p>{{ bt('googleDetails') }}</p>
           <p v-if="status.connected" role="status">
-            <template v-if="status.failure">{{ bt(status.failure === 'RECONNECT' ? 'googleExpired' : 'googleRetry') }}</template>
+            <template v-if="status.failure === 'CHECK_CREATION'">{{ bt('googleCheckCreation') }}</template>
+            <template v-else-if="status.failure">{{ bt(status.failure === 'RECONNECT' ? 'googleExpired' : 'googleRetry') }}</template>
             <template v-else-if="status.syncedAt">{{ bt('googleSynced') }} · {{ new Date(status.syncedAt).toLocaleString(bookingLang) }}</template>
             <template v-else>{{ bt('googlePending') }}</template>
           </p>
@@ -26,7 +27,11 @@
       <button v-if="!status" type="button" class="bhq-btn" @click="load">{{ bt('retrySchedule') }}</button>
       <button v-if="status?.connected" type="button" class="bhq-btn bhq-btn-danger" :disabled="busy"
         data-testid="google-disconnect" @click="disconnect">{{ bt('googleDisconnect') }}</button>
-      <button v-if="status?.configured && (!status.connected || status.failure)" type="button"
+      <button v-if="status?.configured && status.failure === 'CHECK_CREATION'" type="button"
+        class="bhq-btn bhq-btn-primary" :disabled="busy" data-testid="google-confirm-creation" @click="confirmCreation">
+        {{ bt('googleCreateAgain') }}
+      </button>
+      <button v-else-if="status?.configured && (!status.connected || status.failure)" type="button"
         class="bhq-btn bhq-btn-primary" :disabled="busy" data-testid="google-connect" @click="authorize">
         {{ bt(status.connected ? 'googleReconnect' : 'googleConnect') }}
       </button>
@@ -92,6 +97,21 @@ async function authorize() {
     busy.value = false
     message.value = 'googleError'
   }
+}
+
+async function confirmCreation() {
+  if (busy.value || !window.confirm(bt('googleCreateConfirm'))) return
+  stopPolling()
+  busy.value = true
+  try {
+    await api.post(path + '/confirm-creation', null, { ...options, params: { version: status.value.confirmationVersion } })
+  } catch {
+    message.value = 'googleError'
+    return
+  } finally {
+    busy.value = false
+  }
+  await load()
 }
 
 async function disconnect() {

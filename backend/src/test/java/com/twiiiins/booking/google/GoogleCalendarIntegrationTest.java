@@ -77,6 +77,34 @@ class GoogleCalendarIntegrationTest {
     }
 
     @Test
+    void lostCreationResponseRequiresDirectConfirmationEvenAfterReauthorization() throws Exception {
+        long id = login("uncertain", UserRole.BOOKING, null);
+        login("acting-user", UserRole.SUPER_ADMIN, "uncertain");
+        when(google.authorizationUrl(anyString(), anyString())).thenAnswer(inv -> inv.getArgument(0));
+        when(google.exchange(eq("uncertain"), anyString())).thenReturn(new GoogleCalendarClient.Grant(
+                Tokens.hash("uncertain"), "uncertain@example.org", "uncertain-refresh"));
+        when(google.refresh("uncertain-refresh")).thenReturn("uncertain-access");
+        when(google.createCalendar("uncertain-access")).thenThrow(new IllegalStateException("timeout")).thenReturn("ok");
+        connect("uncertain", begin("uncertain"), 200);
+        worker.tick();
+        assertEquals("CHECK_CREATION", worker.status(id).failure());
+        Long stale = worker.status(id).confirmationVersion();
+        worker.disconnect(id);
+        connect("uncertain", begin("uncertain"), 200);
+        worker.tick();
+        verify(google).createCalendar("uncertain-access");
+        String path = PATH + "/confirm-creation?version=";
+        Long version = worker.status(id).confirmationVersion();
+        mvc.perform(post(path + stale).header("Authorization", "Bearer uncertain")).andExpect(status().isConflict());
+        mvc.perform(post(path + version).header("Authorization", "Bearer acting-user")).andExpect(status().isForbidden());
+        mvc.perform(post(path + version).header("Authorization", "Bearer uncertain")).andExpect(status().isOk());
+        worker.tick();
+        verify(google, times(2)).createCalendar("uncertain-access");
+        assertEquals("ok", links.findById(id).orElseThrow().calendarId);
+        worker.disconnect(id);
+    }
+
+    @Test
     void threeIndependentAccountsShareOnlyConfirmedShows() throws Exception {
         long first = login("dowon", UserRole.ADMIN, null);
         long second = login("linus", UserRole.ADMIN, null);

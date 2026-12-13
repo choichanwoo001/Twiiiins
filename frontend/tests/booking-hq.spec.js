@@ -855,3 +855,28 @@ test('deleted day keeps the draft across a failed refetch and requires explicit 
   await expect(page.getByTestId('day-edit-modal')).toHaveCount(0)
   expect(writes.map(item => item.version)).toEqual([3, null])
 })
+
+test('uncertain Google calendar creation requires a member confirmation and never silently reauthorizes', async ({ page }) => {
+  await mockBookingApi(page, { username: 'shaggy', role: 'BOOKING' }).attach()
+  await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
+  let confirmations = 0
+  await page.route('**/api/booking/google-calendar**', route => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      expect(req.url()).toMatch(/confirm-creation\?version=7$/)
+      confirmations++
+    }
+    return route.fulfill({ json: { success: true, data: { configured: true, connected: true, confirmationVersion: 7,
+      failure: confirmations ? null : 'CHECK_CREATION', syncedAt: confirmations ? '2026-12-12T12:00:00Z' : null } } })
+  })
+  await page.goto('/team/booking/calendar')
+  await page.getByTestId('google-calendar').click()
+  await expect(page.getByTestId('google-connect')).toHaveCount(0)
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByTestId('google-confirm-creation').click()
+  expect(confirmations).toBe(0)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByTestId('google-confirm-creation').click()
+  await expect(page.getByRole('dialog')).toContainText('Last synced')
+  expect(confirmations).toBe(1)
+})

@@ -54,6 +54,13 @@ class GoogleCalendarController {
         return ApiResponse.success(service.status(id));
     }
 
+    @PostMapping("/confirm-creation")
+    ApiResponse<?> confirmCreation(Authentication auth, @RequestParam Long version) {
+        var id = userId(session(auth));
+        service.confirmCreation(id, version);
+        return ApiResponse.success(service.status(id));
+    }
+
     @DeleteMapping
     ApiResponse<?> disconnect(Authentication auth) {
         return ApiResponse.success(Map.of("revoked", service.disconnect(userId(session(auth)))));
