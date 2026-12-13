@@ -41,13 +41,8 @@
         <h2 style="margin: 0 0 8px; font-size: 17px;">{{ bt('exportCsvTitle') }}</h2>
         <p style="margin: 0 0 14px; color: var(--bhq-muted); font-size: 13px;">{{ bt('exportCsvDesc') }}</p>
         <div class="bhq-csv-grid">
-          <button type="button" class="bhq-btn" @click="exportTableCsv('days')">↓ {{ bt('csvCalendar') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('history')">↓ {{ bt('csvConcerts') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('wishes')">↓ {{ bt('csvWishes') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('leads')">↓ {{ bt('csvLeads') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('venues')">↓ {{ bt('csvVenues') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('contacts')">↓ {{ bt('csvContacts') }}</button>
-          <button type="button" class="bhq-btn" @click="exportTableCsv('windows')">↓ {{ bt('csvWindows') }}</button>
+          <button v-for="(label, key) in bookingTableLabels" :key="key" type="button" class="bhq-btn"
+            @click="exportTableCsv(key)">↓ {{ bt(label) }}</button>
         </div>
       </div>
 
@@ -170,7 +165,7 @@
 import { ref } from 'vue'
 import BookingRestore from '../components/BookingRestore.vue'
 import apiClient from '../../api/axios'
-import { bt } from '../i18n'
+import { bookingTableLabels, bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 import { downloadCsv } from '../insightsUtils'
 

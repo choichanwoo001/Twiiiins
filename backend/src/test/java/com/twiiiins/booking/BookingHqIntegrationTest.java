@@ -549,6 +549,7 @@ class BookingHqIntegrationTest {
                 Map.of("date", "2027-05-27", "notes", "    ", "title", "  "),
                 Map.of("date", "2027-05-23", "status", "Fixed", "title", "Fulda U1", "notes", "Check note", "fixed", true, "available", true),
                 Map.of("date", "2027-05-25", "status", "Not specified", "availability", "Not specified", "notes", "Keep this note"),
+                Map.of("date", "2027-05-25", "notes", "\u3000"),
                 Map.of("date", "2027-05-26", "status", "Not specified", "availability", ""),
                 Map.ofEntries(
                         Map.entry("date", "2027-05-24"), Map.entry("status", "Not specified"),

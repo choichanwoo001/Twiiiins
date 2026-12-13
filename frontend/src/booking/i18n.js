@@ -13,6 +13,16 @@ function loadInitialLang() {
   return 'en'
 }
 
+export const bookingTableLabels = {
+  days: 'csvCalendar',
+  history: 'csvConcerts',
+  wishes: 'csvWishes',
+  leads: 'csvLeads',
+  venues: 'csvVenues',
+  contacts: 'csvContacts',
+  windows: 'csvWindows'
+}
+
 export const bookingLang = ref(loadInitialLang())
 
 export function setBookingLang(lang) {
@@ -263,6 +273,7 @@ const DICT = {
     restorePreview: 'Preview restore',
     restoreUpload: 'Preview sends this file to the server for validation. Data changes only after confirmation.',
     restoreSize: 'Choose a file up to 3 MB.',
+    restoreInvalid: 'Invalid backup. Check the seven lists and required fields in the JSON file.',
     restoreFailed: 'Could not validate or restore the backup. Please check the file and try again.',
     restoreCounts: 'Records to restore',
     restoreConfirm: 'Confirm & Replace All Data',
@@ -567,6 +578,7 @@ const DICT = {
     restorePreview: 'Vorschau prüfen',
     restoreUpload: 'Die Vorschau sendet die Datei zur Prüfung an den Server. Daten ändern sich erst nach Bestätigung.',
     restoreSize: 'Bitte eine Datei bis 3 MB auswählen.',
+    restoreInvalid: 'Ungültige Sicherung. Bitte die sieben Listen und Pflichtfelder in der JSON-Datei prüfen.',
     restoreFailed: 'Prüfung oder Wiederherstellung fehlgeschlagen. Bitte Datei prüfen und erneut versuchen.',
     restoreCounts: 'Einträge zur Wiederherstellung',
     restoreConfirm: 'Bestätigen & Alle Daten ersetzen',
@@ -870,6 +882,7 @@ const DICT = {
     restorePreview: '건수 미리보기',
     restoreUpload: '미리보기를 누르면 검증을 위해 파일을 서버로 보냅니다. 전체 복원을 확정해야 데이터가 변경됩니다.',
     restoreSize: '3MB 이하의 파일을 선택해 주세요.',
+    restoreInvalid: '올바른 백업 파일이 아니에요. JSON 파일의 일곱 목록과 필수 항목을 확인해 주세요.',
     restoreFailed: '백업 검증 또는 복원에 실패했어요. 파일을 확인하고 다시 시도해 주세요.',
     restoreCounts: '복원할 항목 수',
     restoreConfirm: '확인 후 전체 복원 실행',

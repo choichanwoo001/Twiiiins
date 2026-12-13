@@ -6,11 +6,11 @@
       :aria-label="bt('restoreJson')" @change="selectFile" data-testid="restore-file-input" />
     <button v-if="selected && !preview" type="button" class="bhq-btn" data-testid="restore-preview-btn"
       :disabled="checking" @click="checkFile">{{ bt(checking ? 'loading' : 'restorePreview') }}</button>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">{{ bt(error) }}</p>
     <div v-if="preview" class="counts" data-testid="restore-preview-box">
       <strong>{{ bt('restoreCounts') }}</strong>
       <div>
-        <span v-for="(count, key) in preview.counts" :key="key" class="bhq-pill">{{ key }}: {{ count }}</span>
+        <span v-for="(label, key) in bookingTableLabels" :key="key" class="bhq-pill">{{ bt(label) }}: {{ preview.counts[key] }}</span>
       </div>
       <button type="button" class="bhq-btn bhq-btn-danger" :disabled="restoring" @click="confirmRestore"
         data-testid="restore-confirm-btn">{{ bt('restoreConfirm') }}</button>
@@ -21,7 +21,7 @@
 <script setup>
 import { ref } from 'vue'
 import apiClient from '../../api/axios'
-import { bt } from '../i18n'
+import { bookingTableLabels, bt } from '../i18n'
 import { useBookingStore } from '../useBookingStore'
 
 const store = useBookingStore()
@@ -41,8 +41,14 @@ function selectFile() {
   selected.value = file || null
   if (file && file.size > 3 * 1024 * 1024) {
     selected.value = null
-    error.value = bt('restoreSize')
+    error.value = 'restoreSize'
   }
+}
+
+function validCounts(counts) {
+  const keys = Object.keys(bookingTableLabels)
+  return counts && Object.keys(counts).length === keys.length &&
+    keys.every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
 }
 
 async function checkFile() {
@@ -56,11 +62,10 @@ async function checkFile() {
     const { data } = await apiClient.post('/booking/restore/preview', text, options)
     if (file !== selected.value) return
     const counts = data?.data
-    if (!data?.success || !counts || Array.isArray(counts) || Object.keys(counts).length !== 7 ||
-        !Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error()
+    if (!data?.success || !validCounts(counts)) throw new Error()
     preview.value = { counts, text }
   } catch (err) {
-    if (file === selected.value) error.value = err.response?.data?.error?.message || bt('restoreFailed')
+    if (file === selected.value) error.value = err.response?.status === 400 ? 'restoreInvalid' : 'restoreFailed'
   } finally {
     if (file === selected.value) checking.value = false
   }
@@ -78,7 +83,7 @@ async function confirmRestore() {
     selected.value = null
     if (input.value) input.value.value = ''
   } catch (err) {
-    error.value = err.response?.data?.error?.message || bt('restoreFailed')
+    error.value = err.response?.status === 400 ? 'restoreInvalid' : 'restoreFailed'
   } finally {
     preview.value = null
     restoring.value = false

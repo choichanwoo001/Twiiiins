@@ -62,23 +62,18 @@ public class BookingBackupService {
         return out;
     }
 
+    public record RestoreCounts(long days, long history, long wishes, long leads, long venues, long contacts, long windows) {}
+
     private record RestorePlan(List<BookingDay> days, List<BookingConcert> history, List<BookingWish> wishes,
                                List<BookingFestivalLead> leads, List<BookingVenue> venues,
                                List<BookingContact> contacts, List<BookingTourWindow> windows) {
-        Map<String, Integer> counts() {
-            Map<String, Integer> counts = new LinkedHashMap<>();
-            counts.put("days", days.size());
-            counts.put("history", history.size());
-            counts.put("wishes", wishes.size());
-            counts.put("leads", leads.size());
-            counts.put("venues", venues.size());
-            counts.put("contacts", contacts.size());
-            counts.put("windows", windows.size());
-            return counts;
+        RestoreCounts counts() {
+            return new RestoreCounts(days.size(), history.size(), wishes.size(), leads.size(),
+                    venues.size(), contacts.size(), windows.size());
         }
     }
 
-    public Map<String, Integer> preview(String rawJson, Authentication auth) {
+    public RestoreCounts preview(String rawJson, Authentication auth) {
         return prepare(rawJson, auth, clock.instant()).counts();
     }
 
@@ -118,7 +113,7 @@ public class BookingBackupService {
         Instant now = clock.instant();
         RestorePlan plan = prepare(rawJson, auth, now);
         dayRepo.lockSchedule();
-        Map<String, Object> beforeCounts = currentCounts();
+        RestoreCounts beforeCounts = currentCounts();
         // Layer 1: Write automatic pre-restore snapshot to server-private directory
         String snapshotFile = writePreRestoreSnapshot(now);
 
@@ -169,16 +164,9 @@ public class BookingBackupService {
         }
     }
 
-    private Map<String, Object> currentCounts() {
-        Map<String, Object> counts = new LinkedHashMap<>();
-        counts.put("days", dayRepo.count());
-        counts.put("history", concertRepo.count());
-        counts.put("wishes", wishRepo.count());
-        counts.put("leads", leadRepo.count());
-        counts.put("venues", venueRepo.count());
-        counts.put("contacts", contactRepo.count());
-        counts.put("windows", windowRepo.count());
-        return counts;
+    private RestoreCounts currentCounts() {
+        return new RestoreCounts(dayRepo.count(), concertRepo.count(), wishRepo.count(), leadRepo.count(),
+                venueRepo.count(), contactRepo.count(), windowRepo.count());
     }
 
     private List<BookingDay> parseDays(JsonNode arr, String actor, Instant now) {
@@ -479,7 +467,7 @@ public class BookingBackupService {
         JsonNode child = node.get(field);
         if (child == null || child.isNull()) return null;
         String val = child.asText("").trim();
-        return val.isEmpty() ? null : val;
+        return val.isBlank() ? null : val;
     }
 
     private static String textOrDefault(JsonNode node, String field, String fallback) {
