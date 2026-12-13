@@ -16,7 +16,7 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - name: Run MySQL backup on OCI host
         env:
@@ -36,5 +36,5 @@ jobs:
             sed -i 's/\r$//' "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
             chmod 700 "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
             /bin/bash "$HOME/twiiiins/Twiiiins/scripts/twiiiins-db-backup.sh"
-            ls -lh "$HOME/twiiiins/backups/daily" | tail -n 5
+            python3 "$HOME/twiiiins/Twiiiins/scripts/backup_snapshot.py" check "$HOME/twiiiins/backups/daily"
           EOF
