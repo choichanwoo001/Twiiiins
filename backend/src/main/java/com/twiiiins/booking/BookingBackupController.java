@@ -17,6 +17,11 @@ public class BookingBackupController {
         return ApiResponse.success(backupService.exportAll());
     }
 
+    @PostMapping("/restore/preview")
+    public ApiResponse<?> preview(@RequestBody String rawJson, Authentication auth) {
+        return ApiResponse.success(backupService.preview(rawJson, auth));
+    }
+
     @PostMapping("/restore")
     public ApiResponse<?> restoreAll(@RequestBody String rawJson, Authentication auth) {
         return ApiResponse.success(backupService.restoreAll(rawJson, auth));

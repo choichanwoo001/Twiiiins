@@ -267,28 +267,61 @@ test('concert list opens the shared editor without a calendar draft', async ({ p
   await expect(page.getByTestId('concert-modal')).toHaveCount(0)
 })
 
-test('restore preview skips empty prototype dates and keeps notes', async ({ page }) => {
+test('restore waits for explicit server preview and confirms only the checked file', async ({ page }) => {
   const api = mockBookingApi(page, { username: 'chanwoo', role: 'SUPER_ADMIN', actorUsername: 'chanwoo', impersonating: false })
   await api.attach()
   await page.addInitScript(() => localStorage.setItem('token', 'mock-booking-token'))
 
+  const previews = []
+  const restores = []
+  const counts = { days: 2, history: 0, wishes: 0, leads: 0, venues: 0, contacts: 0, windows: 0 }
+  await page.route('**/api/booking/restore/preview', route => {
+    previews.push(route.request().postData())
+    if (previews.length === 2) return route.fulfill({ status: 400, json: { error: { message: 'Invalid row' } } })
+    return route.fulfill({ json: { success: true, data: counts } })
+  })
+  await page.route('**/api/booking/restore', route => {
+    restores.push(route.request().postData())
+    return route.fulfill({ json: { success: true, data: { counts } } })
+  })
   await page.goto('/team/booking/data')
   const unspecifiedDay = { status: 'Not specified', availability: '  NOT SPECIFIED  ' }
   const backup = {
     days: [
       { date: '2027-05-23', status: 'Fixed' },
+      { date: '2027-05-23', status: 'Hold' },
+      { date: '2027-05-27', notes: '   ' },
       { date: '2027-05-24', ...unspecifiedDay },
       { date: '2027-05-25', ...unspecifiedDay, notes: 'Keep this note' },
       { date: '2027-05-26', status: 'Not specified', availability: '' }
     ],
     history: [], wishes: [], leads: [], venues: [], contacts: [], windows: []
   }
-  await page.getByTestId('restore-file-input').setInputFiles({
-    name: 'seed-data.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(backup))
+  const select = text => page.getByTestId('restore-file-input').setInputFiles({
+    name: 'seed-data.json', mimeType: 'application/json', buffer: Buffer.from(text)
   })
+  const preview = page.getByTestId('restore-preview-btn')
+  const confirm = page.getByTestId('restore-confirm-btn')
+  await select(JSON.stringify(backup))
+  await expect(preview).toBeEnabled()
+  expect(previews).toHaveLength(0)
+  await expect(confirm).toHaveCount(0)
+  await preview.click()
   await expect(page.getByTestId('restore-preview-box').getByText('days: 2', { exact: true })).toBeVisible()
+  await select('{}')
+  await expect(confirm).toHaveCount(0)
+  await preview.click()
+  await expect(page.getByTestId('restore-panel').getByRole('alert')).toHaveText('Invalid row')
+  await expect(confirm).toHaveCount(0)
+  const replacement = JSON.stringify({ ...backup, version: 2 })
+  await select(replacement)
+  await preview.click()
+  await expect(confirm).toBeVisible()
+  expect(restores).toHaveLength(0)
+  await confirm.click()
+  await expect(confirm).toHaveCount(0)
+  expect(previews).toEqual([JSON.stringify(backup), '{}', replacement])
+  expect(restores).toEqual([replacement])
 })
 
 test('SUPER_ADMIN navigates 2028-02-29 leap calendar, resolves 409 conflict, switches EN/DE/KO, and uses impersonation banner', async ({ page }) => {

@@ -62,8 +62,27 @@ public class BookingBackupService {
         return out;
     }
 
-    @Transactional
-    public Map<String, Object> restoreAll(String rawJson, Authentication auth) {
+    private record RestorePlan(List<BookingDay> days, List<BookingConcert> history, List<BookingWish> wishes,
+                               List<BookingFestivalLead> leads, List<BookingVenue> venues,
+                               List<BookingContact> contacts, List<BookingTourWindow> windows) {
+        Map<String, Integer> counts() {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            counts.put("days", days.size());
+            counts.put("history", history.size());
+            counts.put("wishes", wishes.size());
+            counts.put("leads", leads.size());
+            counts.put("venues", venues.size());
+            counts.put("contacts", contacts.size());
+            counts.put("windows", windows.size());
+            return counts;
+        }
+    }
+
+    public Map<String, Integer> preview(String rawJson, Authentication auth) {
+        return prepare(rawJson, auth, clock.instant()).counts();
+    }
+
+    private RestorePlan prepare(String rawJson, Authentication auth, Instant now) {
         if (rawJson == null || rawJson.isBlank()) {
             throw new IllegalArgumentException("복원할 JSON 본문이 비어 있습니다.");
         }
@@ -87,21 +106,19 @@ public class BookingBackupService {
             }
         }
 
-        Instant now = clock.instant();
         String actor = BookingAuditService.resolveActors(auth).effectiveUsername();
+        return new RestorePlan(parseDays(root.get("days"), actor, now),
+                parseConcerts(root.get("history"), actor, now), parseWishes(root.get("wishes"), actor, now),
+                parseLeads(root.get("leads"), actor, now), parseVenues(root.get("venues"), actor, now),
+                parseContacts(root.get("contacts"), actor, now), parseWindows(root.get("windows"), actor, now));
+    }
 
-        // Layer 2: Parse & validate ALL rows before mutating DB
-        List<BookingDay> newDays = parseDays(root.get("days"), actor, now);
-        List<BookingConcert> newConcerts = parseConcerts(root.get("history"), actor, now);
-        List<BookingWish> newWishes = parseWishes(root.get("wishes"), actor, now);
-        List<BookingFestivalLead> newLeads = parseLeads(root.get("leads"), actor, now);
-        List<BookingVenue> newVenues = parseVenues(root.get("venues"), actor, now);
-        List<BookingContact> newContacts = parseContacts(root.get("contacts"), actor, now);
-        List<BookingTourWindow> newWindows = parseWindows(root.get("windows"), actor, now);
-
-        Map<String, Object> beforeCounts = currentCounts();
-
+    @Transactional
+    public Map<String, Object> restoreAll(String rawJson, Authentication auth) {
+        Instant now = clock.instant();
+        RestorePlan plan = prepare(rawJson, auth, now);
         dayRepo.lockSchedule();
+        Map<String, Object> beforeCounts = currentCounts();
         // Layer 1: Write automatic pre-restore snapshot to server-private directory
         String snapshotFile = writePreRestoreSnapshot(now);
 
@@ -115,23 +132,16 @@ public class BookingBackupService {
         contactRepo.deleteAllInBatch();
         dayRepo.flush();
 
-        dayRepo.saveAll(newDays);
-        concertRepo.saveAll(newConcerts);
-        windowRepo.saveAll(newWindows);
-        wishRepo.saveAll(newWishes);
-        leadRepo.saveAll(newLeads);
-        venueRepo.saveAll(newVenues);
-        contactRepo.saveAll(newContacts);
+        dayRepo.saveAll(plan.days());
+        concertRepo.saveAll(plan.history());
+        windowRepo.saveAll(plan.windows());
+        wishRepo.saveAll(plan.wishes());
+        leadRepo.saveAll(plan.leads());
+        venueRepo.saveAll(plan.venues());
+        contactRepo.saveAll(plan.contacts());
         dayRepo.flush();
 
-        Map<String, Object> afterCounts = new LinkedHashMap<>();
-        afterCounts.put("days", newDays.size());
-        afterCounts.put("history", newConcerts.size());
-        afterCounts.put("wishes", newWishes.size());
-        afterCounts.put("leads", newLeads.size());
-        afterCounts.put("venues", newVenues.size());
-        afterCounts.put("contacts", newContacts.size());
-        afterCounts.put("windows", newWindows.size());
+        var afterCounts = plan.counts();
 
         // Layer 3: Record audit log
         auditService.record(auth, "RESTORE", "BOOKING_BACKUP", snapshotFile, beforeCounts, afterCounts);

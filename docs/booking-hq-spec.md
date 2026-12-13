@@ -107,7 +107,8 @@
 | `GET/POST/PUT/DELETE /api/booking/contacts/**` | `ADMIN`, `SUPER_ADMIN` | 비공개 연락처 CRUD (`BOOKING`은 `403`) |
 | `GET /api/booking/audit-logs` | `ADMIN`, `SUPER_ADMIN` | 변경 이력 조회 (`BOOKING`은 `403`) |
 | `GET /api/booking/export` | `ADMIN`, `SUPER_ADMIN` | 시제품 JSON 호환 전체 백업 다운로드 |
-| `POST /api/booking/restore` | `SUPER_ADMIN` | 전체 JSON 복원 (3중 안전장치 적용) |
+| `POST /api/booking/restore/preview` | `SUPER_ADMIN` | 원문을 검증하고 일곱 배열의 유효 건수만 반환. DB 쓰기·스냅샷·감사 기록 없음 |
+| `POST /api/booking/restore` | `SUPER_ADMIN` | 같은 원문을 다시 검증한 후 전체 JSON 복원 (3중 안전장치 적용) |
 | `GET/POST /api/auth/users/**`, `POST /api/auth/impersonate`, `POST /api/auth/impersonate/exit` | `SUPER_ADMIN` | 계정 목록·생성·역할·비밀번호 초기화·대리 전환 |
 | `POST /api/auth/change-password` | 로그인 사용자 본인 | 본인 비밀번호 변경 + 기존 세션 무효화 |
 
@@ -141,6 +142,8 @@
 - 확인 대기 항목(`hist-015 Oberhofen`의 `needsReview: true`, `2027-05-23 Fulda U1` 메모, 자동 분류 `kind`)은 플래그·메모를 그대로 유지해 오픈 후 팀이 직접 수정한다.
 
 ### 5.2 JSON 복원 3중 안전장치
+
+파일을 선택한 뒤 **건수 미리보기**를 눌러야 서버로 전송한다. 미리보기와 전체 복원은 같은 검증을 거친다. 공백뿐인 미기록 날짜는 건너뛰고, 같은 날짜가 반복되면 마지막 유효 행만 남긴다. 파일을 바꾸거나 복원에 실패하면 다시 미리보기를 실행한다. 미리보기는 입력값을 검사하며 실제 DB 저장까지 보장하지 않는다.
 1. 덮어쓰기 직전 현재 DB 상태를 서버 비공개 경로(`./private_backups:/app/private_backups`, Nginx 미마운트)에 자동 스냅샷 저장.
 2. JSON 스키마·필수 키·용량(3MB 이하) 검증 통과 시에만 단일 MySQL 트랜잭션으로 교체(실패 시 전체 롤백).
 3. UI 건수 비교 미리보기 + 명시적 확인 + 감사 로그(`RESTORE`) 기록.

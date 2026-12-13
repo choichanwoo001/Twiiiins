@@ -72,7 +72,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/impersonate/exit").authenticated()
                 .requestMatchers("/api/auth/me", "/api/auth/logout", "/api/auth/change-password").authenticated()
                 // Booking HQ private routes MUST be declared BEFORE public GET /api/**
-                .requestMatchers("/api/booking/restore").hasRole("SUPER_ADMIN")
+                .requestMatchers("/api/booking/restore", "/api/booking/restore/**").hasRole("SUPER_ADMIN")
                 .requestMatchers(
                     "/api/booking/wishes/**",
                     "/api/booking/leads/**",

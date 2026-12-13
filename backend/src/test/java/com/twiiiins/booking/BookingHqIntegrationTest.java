@@ -521,6 +521,8 @@ class BookingHqIntegrationTest {
         // Skip empty placeholders and retain an unspecified day with a note.
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("days", List.of(
+                Map.of("date", "2027-05-25", "notes", "Superseded"),
+                Map.of("date", "2027-05-27", "notes", "    ", "title", "  "),
                 Map.of("date", "2027-05-23", "status", "Fixed", "title", "Fulda U1", "notes", "Check note", "fixed", true, "available", true),
                 Map.of("date", "2027-05-25", "status", "Not specified", "availability", "Not specified", "notes", "Keep this note"),
                 Map.of("date", "2027-05-26", "status", "Not specified", "availability", ""),
@@ -541,6 +543,26 @@ class BookingHqIntegrationTest {
         payload.put("contacts", List.of(Map.of("id", "c-1", "organization", "Org 1")));
         payload.put("windows", List.of(Map.of("id", "t-1", "month", "May", "dates", "20-25 May", "status", "Tour open")));
 
+        String previewPath = "/api/booking/restore/preview";
+        byte[] body = json.writeValueAsBytes(payload);
+        for (String token : List.of(bookingToken, adminToken)) {
+            mvc.perform(post(previewPath).header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        }
+        long auditBefore = auditLogRepo.count();
+        var filesBefore = tempBackupDir.toFile().list();
+        mvc.perform(post(previewPath).header("Authorization", "Bearer " + superToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+        String preview = mvc.perform(post(previewPath).header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.days").value(2))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(1, dayRepo.count());
+        assertEquals("Before Restore", dayRepo.findById(LocalDate.of(2027, 1, 1)).orElseThrow().getTitle());
+        assertEquals(0, bookingConcertRepo.count());
+        assertEquals(auditBefore, auditLogRepo.count());
+        assertArrayEquals(filesBefore, tempBackupDir.toFile().list());
+
         String restoreRes = mvc.perform(post("/api/booking/restore")
                         .header("Authorization", "Bearer " + superToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -550,6 +572,7 @@ class BookingHqIntegrationTest {
                 .andExpect(jsonPath("$.data.counts.history").value(1))
                 .andReturn().getResponse().getContentAsString();
 
+        assertEquals(json.readTree(preview).path("data"), json.readTree(restoreRes).at("/data/counts"));
         assertEquals("Keep this note", dayRepo.findById(LocalDate.of(2027, 5, 25)).orElseThrow().getNotes());
         assertTrue(dayRepo.findById(java.time.LocalDate.of(2027, 5, 23)).orElseThrow().isFixed());
         assertFalse(dayRepo.findById(java.time.LocalDate.of(2027, 5, 23)).orElseThrow().isAvailable());
