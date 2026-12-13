@@ -4,7 +4,7 @@
       data-testid="range-modal" @submit.prevent="submit">
       <div class="bhq-modal-head">
         <h2 id="range-heading">{{ bt('rangeTitle') }}</h2>
-        <button type="button" class="bhq-btn bhq-btn-sm" :disabled="busy" @click="emit('close')">{{ bt('close') }}</button>
+        <button type="button" class="bhq-close-btn" :aria-label="bt('close')" :disabled="busy" @click="emit('close')">×</button>
       </div>
       <div class="bhq-modal-body">
         <ScheduleStatus inline />

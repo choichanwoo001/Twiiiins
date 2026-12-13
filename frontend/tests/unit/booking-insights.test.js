@@ -6,12 +6,23 @@ import {
   getPerformedArchive,
   groupShows,
   buildInsightBars,
+  wishWindowLabel,
   safeUrl,
   mailLink,
   phoneLink
 } from '../../src/booking/insightsUtils'
 
 describe('Booking HQ insightsUtils', () => {
+  it('uses the source sheet year only for yearless imported windows', () => {
+    expect(wishWindowLabel({ externalId: 'w-1', windowLabel: '17–18 Jul' })).toBe('2027 · 17–18 Jul')
+    expect(wishWindowLabel({ externalId: 'w-14', windowLabel: 'Summer' })).toBe('2027 · Summer')
+    expect(wishWindowLabel({ externalId: 'w-2', windowLabel: '2028년 6월' })).toBe('2028년 6월')
+    expect(wishWindowLabel({ externalId: 'w-17', windowLabel: '4–8 Aug 2027' })).toBe('4–8 Aug 2027')
+    expect(wishWindowLabel({ id: 1, windowLabel: 'Summer' })).toBe('Summer')
+    expect(wishWindowLabel({ externalId: 'w-101', windowLabel: '12 Jun' })).toBe('12 Jun')
+    expect(wishWindowLabel({ externalId: 'w-1', windowLabel: null })).toBe('')
+  })
+
   it('infers country from explicit field, bracket code, or city keywords', () => {
     expect(inferCountry({ country: 'Sweden', city: 'Berlin' })).toBe('Sweden')
     expect(inferCountry({ city: 'Salzburg [AT]' })).toBe('Austria')

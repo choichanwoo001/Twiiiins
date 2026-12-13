@@ -2,88 +2,100 @@
   <div>
     <div class="bhq-page-head">
       <div>
-        <p class="bhq-eyebrow">TWIIIINS BOOKING HQ</p>
+        <div class="bhq-eyebrow">{{ bt('pageEyebrow') }}</div>
         <h1>{{ bt('calendarTitle') }}</h1>
         <p>{{ bt('calendarSubtitle') }}</p>
       </div>
       <div class="bhq-head-actions">
-        <button class="bhq-btn" type="button" :disabled="locked" data-testid="range-open"
-          @click="rangeOpen = true">{{ bt('rangeTitle') }}</button>
-        <button type="button" class="bhq-btn" @click="shiftYear(-1)" :aria-label="bt('prevYear')" data-testid="cal-prev-year">« {{ year - 1 }}</button>
-        <button type="button" class="bhq-btn" @click="shiftMonth(-1)" :aria-label="bt('prevMonth')" data-testid="cal-prev-month">‹</button>
-        <strong style="min-width: 96px; text-align: center; font-size: 16px;" data-testid="cal-heading">
-          {{ year }}-{{ String(month).padStart(2, '0') }}
-        </strong>
-        <button type="button" class="bhq-btn" @click="shiftMonth(1)" :aria-label="bt('nextMonth')" data-testid="cal-next-month">›</button>
-        <button type="button" class="bhq-btn" @click="shiftYear(1)" :aria-label="bt('nextYear')" data-testid="cal-next-year">{{ year + 1 }} »</button>
+        <div class="bhq-year-controls">
+          <button type="button" class="bhq-btn bhq-btn-icon" @click="shiftMonth(-1)" :aria-label="bt('prevMonth')" data-testid="cal-prev-month">‹</button>
+          <span class="bhq-month-heading" data-testid="cal-heading" :data-month="monthPrefix">{{ monthLabel }}</span>
+          <button type="button" class="bhq-btn bhq-btn-icon" @click="shiftMonth(1)" :aria-label="bt('nextMonth')" data-testid="cal-next-month">›</button>
+          <select v-model.number="year" class="bhq-toolbar-select bhq-year-pick" :aria-label="bt('yearLabel')" data-testid="cal-year">
+            <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
+          </select>
+        </div>
         <div class="bhq-toggle" role="group" aria-label="Calendar view">
-          <button type="button" :class="{ active: viewMode === 'month' }" @click="viewMode = 'month'" data-testid="cal-view-month">
+          <button type="button" :aria-pressed="viewMode === 'month'" :class="{ active: viewMode === 'month' }" @click="viewMode = 'month'" data-testid="cal-view-month">
             {{ bt('viewMonth') }}
           </button>
-          <button type="button" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'" data-testid="cal-view-list">
+          <button type="button" :aria-pressed="viewMode === 'list'" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'" data-testid="cal-view-list">
             {{ bt('viewList') }}
           </button>
         </div>
       </div>
     </div>
-    <ScheduleStatus />
+    <ScheduleStatus inline />
+
+    <div v-if="snapshot && viewMode === 'month'" class="bhq-calendar-wrap">
+      <div class="bhq-cal-grid">
+        <div v-for="wd in weekdays" :key="wd" class="bhq-cal-weekday">{{ wd }}</div>
+      </div>
+      <div class="bhq-cal-grid">
+        <button
+          v-for="cell in monthCells"
+          :key="cell.key"
+          type="button"
+          class="bhq-cal-cell"
+          :class="{
+            dim: cell.dim,
+            'notice-date': !cell.dim && cell.iso === route.query.day,
+            'has-history': !cell.dim && (concertsByIso[cell.iso]?.length || daysByIso[cell.iso]?.status === 'Fixed')
+          }"
+          :disabled="cell.dim || locked"
+          :data-date="cell.dim ? undefined : cell.iso"
+          :aria-label="cell.dim ? undefined : cellLabel(cell.iso)"
+          @click="!cell.dim && openDayModal(cell.iso)"
+        >
+          <template v-if="!cell.dim">
+            <span class="bhq-cal-daynum">{{ cell.day }}</span>
+            <span
+              v-if="(concertsByIso[cell.iso]?.length || 0) > 0"
+              class="bhq-pill"
+              :class="concertsByIso[cell.iso].some(c => c.needsReview) ? 'review' : 'fixed'"
+            >
+              {{ showCount(concertsByIso[cell.iso].length) }}
+            </span>
+            <span
+              v-if="visibleDays[cell.iso]"
+              class="bhq-pill"
+              :class="statusPillClass(visibleDays[cell.iso].status)"
+            >
+              {{ gridStatus(visibleDays[cell.iso].status) }}
+            </span>
+            <span v-if="cellNote(cell.iso)" class="bhq-cal-note">
+              {{ cellNote(cell.iso) }}
+            </span>
+          </template>
+        </button>
+      </div>
+    </div>
+    <div v-if="snapshot" class="bhq-calendar-under">
+      <span v-if="viewMode === 'month'">● {{ bt('recordedConcerts') }}</span>
+      <label>
+        <input v-model="showAvailability" type="checkbox" data-testid="cal-availability" />
+        {{ bt('showAvailability') }}
+      </label>
+      <GoogleCalendar v-if="!bookingStore.isImpersonating" :key="bookingStore.currentUser.username" />
+      <button class="bhq-btn" type="button" :disabled="locked" data-testid="range-open"
+        @click="rangeOpen = true">{{ bt('rangeTitle') }}</button>
+      <router-link v-if="!locked && viewMode === 'month'" :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary">
+        ＋ {{ bt('addShowShort') }}
+      </router-link>
+    </div>
 
     <template v-if="snapshot && viewMode === 'month'">
-      <div class="bhq-panel" style="padding: 0; overflow: hidden;">
-        <div class="bhq-cal-grid">
-          <div v-for="wd in weekdays" :key="wd" class="bhq-cal-weekday">{{ wd }}</div>
-          <button
-            v-for="cell in monthCells"
-            :key="cell.key"
-            type="button"
-            class="bhq-cal-cell"
-            :class="{
-              dim: cell.dim,
-              'notice-date': !cell.dim && cell.iso === route.query.day,
-              'has-data': !cell.dim && Boolean(daysByIso[cell.iso]),
-              'has-history': !cell.dim && (concertsByIso[cell.iso]?.length || 0) > 0
-            }"
-            :disabled="cell.dim || locked"
-            :data-date="cell.dim ? undefined : cell.iso"
-            @click="!cell.dim && openDayModal(cell.iso)"
-          >
-            <template v-if="!cell.dim">
-              <span class="bhq-cal-daynum">{{ cell.day }}</span>
-              <span
-                v-if="(concertsByIso[cell.iso]?.length || 0) > 0"
-                class="bhq-pill bhq-cal-show-pill"
-              >
-                ♪ {{ concertsByIso[cell.iso].length }}
-              </span>
-              <span
-                v-if="daysByIso[cell.iso]"
-                class="bhq-pill"
-                :class="statusPillClass(daysByIso[cell.iso].status)"
-              >
-                {{ bt('status.' + daysByIso[cell.iso].status) }}
-              </span>
-              <span v-if="cellNote(cell.iso)" class="bhq-cal-note">
-                {{ cellNote(cell.iso) }}
-              </span>
-            </template>
-          </button>
-        </div>
-      </div>
-
       <!-- Month Performances & Bookings Summary Panel -->
       <section class="bhq-panel" data-testid="cal-month-summary">
         <div class="bhq-panel-head">
           <div>
-            <h2>{{ year }}-{{ String(month).padStart(2, '0') }} — {{ bt('monthPerformancesTitle') }}</h2>
-            <p>{{ monthConcerts.length }} {{ bt('navConcerts') }} · {{ monthDays.length }} {{ bt('navCalendar') }}</p>
+            <h2>{{ monthLabel }} {{ year }} — {{ bt('monthPerformancesTitle') }}</h2>
+            <p>{{ showCount(monthConcerts.length) }}<template v-if="monthDays.length"> · {{ bt('dayEntries') }} {{ monthDays.length }}</template></p>
           </div>
-          <router-link v-if="!locked" :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary bhq-btn-sm">
-            ＋ {{ bt('addShow') }}
-          </router-link>
         </div>
 
         <div v-if="monthConcerts.length === 0 && monthDays.length === 0" style="color: var(--bhq-muted); font-size: 13px;">
-          {{ bt('monthPerformancesEmpty') }}
+          {{ bt(showAvailability ? 'monthPerformancesEmpty' : 'noShows') }}
         </div>
         <div v-else>
           <div v-for="c in monthConcerts" :key="'c-' + c.id" class="bhq-priority-item">
@@ -91,7 +103,7 @@
               <strong>{{ c.date }} · {{ c.title }}</strong>
               <small>{{ c.city || '—' }} · {{ c.kind }}<span v-if="c.needsReview"> · {{ bt('needsReview') }}</span></small>
             </div>
-            <router-link to="/team/booking/concerts" class="bhq-btn bhq-btn-sm">{{ bt('edit') }}</router-link>
+            <button type="button" class="bhq-btn bhq-btn-sm" :disabled="locked" @click="editConcert(c)">{{ bt('edit') }}</button>
           </div>
           <div v-for="d in monthDays" :key="'d-' + d.date" class="bhq-priority-item">
             <div>
@@ -107,7 +119,7 @@
     <!-- List View -->
     <template v-else-if="snapshot">
       <div class="bhq-filterbar">
-        <input v-model="listSearch" type="search" class="bhq-input" :placeholder="bt('search')" style="flex: 1 1 200px;" />
+        <div class="bhq-searchbox"><input v-model="listSearch" type="search" class="bhq-input" :placeholder="bt('searchCalendar')" /></div>
         <router-link v-if="!locked" :to="{ path: '/team/booking/concerts', query: { new: '1' } }" class="bhq-btn bhq-btn-primary">
           ＋ {{ bt('addShow') }}
         </router-link>
@@ -126,7 +138,7 @@
           </thead>
           <tbody>
             <tr v-if="filteredListRows.length === 0">
-              <td colspan="6" style="text-align: center; color: var(--bhq-muted);">{{ bt('monthPerformancesEmpty') }}</td>
+              <td colspan="6" style="text-align: center; color: var(--bhq-muted);">{{ bt(listSearch.trim() ? 'noResults' : showAvailability ? 'monthPerformancesEmpty' : 'noShows') }}</td>
             </tr>
             <tr v-for="row in filteredListRows" :key="row.key">
               <td :data-label="bt('concertDate')"><strong>{{ row.date }}</strong></td>
@@ -140,9 +152,9 @@
                 <button v-if="row.source === 'day'" type="button" class="bhq-btn bhq-btn-sm" :disabled="locked" @click="openDayModal(row.date)">
                   {{ bt('edit') }}
                 </button>
-                <router-link v-else to="/team/booking/concerts" class="bhq-btn bhq-btn-sm">
+                <button v-else type="button" class="bhq-btn bhq-btn-sm" :disabled="locked" @click="editConcert(row.concert)">
                   {{ bt('edit') }}
-                </router-link>
+                </button>
               </td>
             </tr>
           </tbody>
@@ -150,6 +162,7 @@
       </div>
     </template>
 
+    <ScheduleStatus v-if="!locked" />
     <AvailabilityRange v-if="rangeOpen" :month="monthPrefix" @close="rangeOpen = false" @saved="rangeSaved" />
 
     <!-- Day Edit Modal / Bottom Sheet -->
@@ -158,8 +171,11 @@
     <div v-if="modalOpen && !editingConcert" class="bhq-modal-scrim" @click.self="closeModal">
       <div class="bhq-modal" role="dialog" aria-modal="true" data-testid="day-edit-modal">
         <div class="bhq-modal-head">
-          <h2>{{ selectedDate }}</h2>
-          <button type="button" class="bhq-btn bhq-btn-sm" @click="closeModal">{{ bt('close') }}</button>
+          <div>
+            <small>{{ hasExistingRecord || selectedDateConcerts.length ? bt('editRecord') : bt('createRecord') }}</small>
+            <h2>{{ selectedDate }}</h2>
+          </div>
+          <button type="button" class="bhq-close-btn" :aria-label="bt('close')" @click="closeModal">×</button>
         </div>
 
         <form @submit.prevent="saveDay">
@@ -189,6 +205,7 @@
                     {{ bt('status.' + st) }}
                   </option>
                 </select>
+                <small v-if="form.status === 'Blocked'">{{ bt('blockedHelp') }}</small>
               </div>
               <div class="bhq-field">
                 <label for="day-availability">{{ bt('dayAvailability') }}</label>
@@ -252,6 +269,7 @@ import ScheduleStatus from '../components/ScheduleStatus.vue'
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AvailabilityRange from '../components/AvailabilityRange.vue'
+import GoogleCalendar from '../components/GoogleCalendar.vue'
 import { readSchedule, useScheduleRefresh } from '../useScheduleRefresh'
 import apiClient from '../../api/axios'
 import { bt, bookingLang } from '../i18n'
@@ -274,6 +292,7 @@ const initialMonth = noticeMonth(route.query.day) || [2027, 1]
 const year = ref(initialMonth[0])
 const month = ref(initialMonth[1])
 const viewMode = ref('month')
+const showAvailability = ref(route.query.availability === '1')
 const rangeOpen = ref(false)
 function showMonth(iso) {
   const [y, m] = iso.split('-').map(Number)
@@ -286,10 +305,12 @@ function showMonth(iso) {
 
 function rangeSaved(start) {
   rangeOpen.value = false
+  showAvailability.value = true
   showMonth(start)
 }
 
-watch(() => route.query, ({ day: iso }) => {
+watch(() => route.query, ({ day: iso, availability }) => {
+  if (availability === '1') showAvailability.value = true
   if (noticeMonth(iso)) showMonth(iso)
 })
 const listSearch = ref('')
@@ -327,6 +348,16 @@ function emptyForm() {
   }
 }
 
+const monthLabel = computed(() =>
+  new Date(year.value, month.value - 1).toLocaleString(bookingLang.value, { month: 'long' })
+)
+const years = computed(() => {
+  const recorded = allConcerts.value.map(c => Number(c.date?.slice(0, 4))).filter(Boolean)
+  const first = Math.min(2023, year.value, ...recorded)
+  const last = Math.max(2028, new Date().getFullYear() + 2, year.value, ...recorded)
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i)
+})
+
 const weekdays = computed(() => {
   if (bookingLang.value === 'ko') return ['월', '화', '수', '목', '금', '토', '일']
   if (bookingLang.value === 'de') return ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO']
@@ -362,10 +393,19 @@ const monthConcerts = computed(() =>
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
 )
 
+// Filter the display only. The editor always reads the full record from daysByIso.
+const visibleDays = computed(() => {
+  const result = {}
+  for (const { iso } of monthCells.value) {
+    const day = daysByIso.value[iso]
+    if (!day || (!showAvailability.value && day.status !== 'Fixed')) continue
+    if (!concertsByIso.value[iso]?.some(c => !c.needsReview)) result[iso] = day
+  }
+  return result
+})
+
 const monthDays = computed(() =>
-  Object.values(daysByIso.value)
-    .filter((d) => String(d.date).startsWith(monthPrefix.value)
-      && !concertsByIso.value[d.date]?.some(c => !c.needsReview))
+  Object.values(visibleDays.value)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
 )
 
@@ -400,6 +440,7 @@ const filteredListRows = computed(() => {
     ...monthConcerts.value.map((c) => ({
       key: 'c-' + c.id,
       source: 'concert',
+      concert: c,
       date: c.endDate ? `${c.date} – ${c.endDate}` : c.date,
       statusLabel: c.needsReview ? bt('timelineCheck') : c.date < today ? bt('timelinePlayed') : bt('timelineUpcoming'),
       pillClass: c.needsReview ? 'review' : 'fixed',
@@ -425,13 +466,30 @@ const filteredListRows = computed(() => {
   )
 })
 
+function showCount(count) {
+  return bt(count === 1 ? 'oneShow' : 'manyShows').replace('{n}', count)
+}
+
+function gridStatus(status) {
+  const label = bt('status.' + status)
+  return bookingLang.value === 'ko' ? label.split(' (')[0] : label
+}
+
+function cellLabel(iso) {
+  const shows = concertsByIso.value[iso]
+  const day = visibleDays.value[iso]
+  return [iso, shows && showCount(shows.length), day && bt('status.' + day.status), cellNote(iso)]
+    .filter(Boolean).join(' · ')
+}
+
 function cellNote(iso) {
   const shows = concertsByIso.value[iso]
   if (shows && shows.length > 0) {
     return shows.map((s) => s.title).join(' · ')
   }
-  const d = daysByIso.value[iso]
-  return d?.title || d?.city || ''
+  const d = visibleDays.value[iso]
+  if (!d || ['Open', 'Blocked', 'Not specified'].includes(d.status)) return ''
+  return d.title || d.city || ''
 }
 
 function shiftMonth(delta) {
@@ -446,10 +504,6 @@ function shiftMonth(delta) {
   }
   year.value = y
   month.value = m
-}
-
-function shiftYear(delta) {
-  year.value += delta
 }
 
 function populateFormFromRecord(record) {
@@ -505,6 +559,7 @@ async function saveDay() {
     if (res.data?.data) {
       daysByIso.value[selectedDate.value] = res.data.data
     }
+    if (!hasConfirmed.value) showAvailability.value = true
     reloadCalendar()
     bookingStore.showToast(bt('save'))
     closeModal()

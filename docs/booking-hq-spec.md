@@ -20,8 +20,10 @@
 
 ### 1차 제외 (Out of scope)
 - **Booking HQ → 공개 사이트 공연 게시 버튼 연동**: Booking HQ에서 공연을 확정(`Fixed`)해도 공개 `/concerts`에 자동·수동 게시하지 않고 완전 분리
-- **Google Calendar 연동**: 팀의 별도 승인 전까지 자동 생성·수정·동기화 금지
 - **2단계 인증(2FA)**: 1차 인증 범위에서 제외
+
+### 후속 기능
+- [Google Calendar 개인 연결](./booking-google-calendar.md)은 직접 로그인한 팀원이 본인 계정에 동의한 경우에만 활성화한다. Booking HQ 확정 공연을 각자의 TWIIIINS 전용 캘린더에 단방향으로 반영한다.
 
 ---
 
@@ -57,7 +59,7 @@
 
 ## 3. MySQL 데이터 모델 및 API 계약 (`ADR-0010`)
 
-### 3.1 전용 테이블 10개 (공개 `concerts`·`contacts`와 완전 분리)
+### 3.1 전용 테이블 11개 (공개 `concerts`·`contacts`와 완전 분리)
 모든 편집 테이블은 `version BIGINT NOT NULL DEFAULT 0` (`@Version`), `updated_by VARCHAR(100)`, `updated_at TIMESTAMP`를 공통으로 갖는다.
 
 1. **`booking_days`** (가용 달력 — 희소 저장):
@@ -81,6 +83,7 @@
 
 9. **`booking_notifications`** — 일정 변경 시 활성 수신자별로 생성하는 요약과 읽음 상태. 비공개 자료와 감사 로그 원문은 포함하지 않는다.
 10. **`booking_schedule_lock`** — 날짜가 비어 있어도 공연·날짜 저장과 복원 요청의 검사 및 쓰기를 순서대로 처리하기 위한 단일 잠금 행.
+11. **`booking_google_calendars`** — 사용자별 Google 연결, 암호화된 갱신 토큰과 마지막 동기화 상태. 업무 JSON 내보내기와 복원에서 제외한다.
 
 기존 7개 업무 배열의 JSON 형식은 유지한다. 새 두 테이블은 전체 MySQL 백업에 포함되며 앱의 JSON 복원은 과거 알림을 생성하지 않는다. [일정 공유 흐름과 검증 기준](./booking-hq-collaboration-plan.md)
 

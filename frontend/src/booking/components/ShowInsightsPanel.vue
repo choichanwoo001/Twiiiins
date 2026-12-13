@@ -1,12 +1,13 @@
 <template>
   <section class="bhq-panel bhq-insights-panel" aria-labelledby="bhq-insights-title" data-testid="insights-panel">
     <div class="bhq-insights-head">
-      <div>
-        <p class="bhq-eyebrow">{{ bt('insightsEyebrow') }}</p>
-        <h2 id="bhq-insights-title" class="bhq-insights-title">{{ bt('insightsTitle') }}</h2>
-        <p class="bhq-insights-sub">{{ bt('insightsSubtitle') }}</p>
-      </div>
-      <label class="bhq-insights-year">
+      <h2 id="bhq-insights-title">
+        {{ bt('insightsTitle') }}
+        <small v-if="selectedYear !== 'all' && filteredArchive.length">
+          · {{ bt(filteredArchive.length === 1 ? 'oneShow' : 'manyShows').replace('{n}', filteredArchive.length) }}
+        </small>
+      </h2>
+      <label v-if="archive.length" class="bhq-insights-year">
         <span>{{ bt('yearLabel') }}</span>
         <select v-model="selectedYear" class="bhq-select" data-testid="insights-year-select">
           <option value="all">{{ bt('allRecordedYears') }}</option>
@@ -15,25 +16,15 @@
       </label>
     </div>
 
-    <div class="bhq-insights-total">
-      <strong>{{ filteredArchive.length }}</strong>
-      <span>{{ bt('insightsShowsInView') }}</span>
-      <small>
-        {{ countryGroups.length }} {{ bt('insightsCountriesUnit') }} ·
-        {{ namedCityCount }} {{ bt('insightsCitiesUnit') }} ·
-        {{ typeGroups.length }} {{ bt('insightsTypesUnit') }}
-      </small>
-    </div>
-
-    <div class="bhq-insights-grid">
-      <div class="bhq-insight-card">
-        <div class="bhq-insight-card-head">
-          <span>01</span>
-          <h3>{{ bt('insightsCountries') }}</h3>
-        </div>
-        <p v-if="countryBars.length === 0" class="bhq-insights-empty">{{ bt('insightsEmpty') }}</p>
-        <div v-else class="bhq-insight-bars">
-          <div v-for="bar in countryBars" :key="bar.label" class="bhq-insight-line">
+    <p v-if="!filteredArchive.length" class="bhq-insights-empty">{{ bt('insightsEmpty') }}</p>
+    <template v-else>
+      <div class="bhq-insights-grid">
+        <div v-for="group in groups" :key="group.title" class="bhq-insight-card">
+          <div class="bhq-insight-card-head">
+            <h3>{{ bt(group.title) }}</h3>
+            <span>{{ group.count }}</span>
+          </div>
+          <div v-for="bar in group.bars" :key="bar.label" class="bhq-insight-line">
             <div class="bhq-insight-label">
               <span>{{ bar.label }}</span>
               <strong>{{ bar.count }}</strong>
@@ -45,46 +36,8 @@
         </div>
       </div>
 
-      <div class="bhq-insight-card">
-        <div class="bhq-insight-card-head">
-          <span>02</span>
-          <h3>{{ bt('insightsCities') }}</h3>
-        </div>
-        <p v-if="cityBars.length === 0" class="bhq-insights-empty">{{ bt('insightsEmpty') }}</p>
-        <div v-else class="bhq-insight-bars">
-          <div v-for="bar in cityBars" :key="bar.label" class="bhq-insight-line">
-            <div class="bhq-insight-label">
-              <span>{{ bar.label }}</span>
-              <strong>{{ bar.count }}</strong>
-            </div>
-            <div class="bhq-insight-track">
-              <div class="bhq-insight-fill" :style="{ width: bar.pct + '%' }"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="bhq-insight-card">
-        <div class="bhq-insight-card-head">
-          <span>03</span>
-          <h3>{{ bt('insightsShowTypes') }}</h3>
-        </div>
-        <p v-if="typeBars.length === 0" class="bhq-insights-empty">{{ bt('insightsEmpty') }}</p>
-        <div v-else class="bhq-insight-bars">
-          <div v-for="bar in typeBars" :key="bar.label" class="bhq-insight-line">
-            <div class="bhq-insight-label">
-              <span>{{ bar.label }}</span>
-              <strong>{{ bar.count }}</strong>
-            </div>
-            <div class="bhq-insight-track">
-              <div class="bhq-insight-fill" :style="{ width: bar.pct + '%' }"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <p class="bhq-insights-note">{{ bt('insightsNote') }}</p>
+      <p class="bhq-insights-note">{{ bt('insightsNote') }}</p>
+    </template>
   </section>
 </template>
 
@@ -128,13 +81,12 @@ const namedCityCount = computed(
   () => cityGroups.value.filter((g) => g.label !== 'City not specified').length
 )
 
-const countryBars = computed(() =>
-  buildInsightBars(countryGroups.value, filteredArchive.value.length, 6, bt('insightsOther'))
-)
-const cityBars = computed(() =>
-  buildInsightBars(cityGroups.value, filteredArchive.value.length, 7, bt('insightsOther'))
-)
-const typeBars = computed(() =>
-  buildInsightBars(typeGroups.value, filteredArchive.value.length, 7, bt('insightsOther'))
-)
+const groups = computed(() => {
+  const bars = (items, limit) => buildInsightBars(items, filteredArchive.value.length, limit, bt('insightsOther'))
+  return [
+    { title: 'insightsCountries', count: countryGroups.value.length, bars: bars(countryGroups.value, 6) },
+    { title: 'insightsCities', count: namedCityCount.value, bars: bars(cityGroups.value, 7) },
+    { title: 'insightsShowTypes', count: typeGroups.value.length, bars: bars(typeGroups.value, 7) }
+  ]
+})
 </script>
