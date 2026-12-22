@@ -16,10 +16,12 @@ public interface DownloadFileMapper {
     DownloadFileDto toDto(DownloadFile entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     DownloadFile toEntity(DownloadFileCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(DownloadFileUpdateRequest request, @MappingTarget DownloadFile entity);
 }
 

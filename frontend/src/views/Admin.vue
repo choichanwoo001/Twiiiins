@@ -64,17 +64,31 @@
 
 <script setup>
 import AdminRequestStatus from '../components/admin/common/AdminRequestStatus.vue'
-import { ref } from 'vue'
+import { defineAsyncComponent, h, ref } from 'vue'
 import { useAppStore } from '../stores/useAppStore'
 import AdminSidebar from '../components/admin/AdminSidebar.vue'
 import DashboardSection from '../components/admin/DashboardSection.vue'
-import ConcertAdmin from '../components/admin/ConcertAdmin.vue'
-import MediaAdmin from '../components/admin/MediaAdmin.vue'
-import NewsletterAdmin from '../components/admin/NewsletterAdmin.vue'
-import ProjectAdmin from '../components/admin/ProjectAdmin.vue'
-import ContactAdmin from '../components/admin/ContactAdmin.vue'
-import DownloadFilesAdmin from '../components/admin/DownloadFilesAdmin.vue'
-import TranslationAdmin from '../components/admin/TranslationAdmin.vue'
+
+// Keep the dashboard eager. Each menu keeps its original lifecycle, including the cached translation editor.
+function menu(loader) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: () => h('p', { role: 'status' }, '메뉴를 불러오는 중입니다…'),
+    errorComponent: () => h('p', { role: 'alert' }, '메뉴를 불러오지 못했습니다. 다른 메뉴로 이동한 뒤 다시 선택하세요.'),
+    onError(error, retry, fail, attempts) {
+      if (attempts === 1) retry()
+      else fail()
+    }
+  })
+}
+
+const ConcertAdmin = menu(() => import('../components/admin/ConcertAdmin.vue'))
+const MediaAdmin = menu(() => import('../components/admin/MediaAdmin.vue'))
+const NewsletterAdmin = menu(() => import('../components/admin/NewsletterAdmin.vue'))
+const ProjectAdmin = menu(() => import('../components/admin/ProjectAdmin.vue'))
+const ContactAdmin = menu(() => import('../components/admin/ContactAdmin.vue'))
+const DownloadFilesAdmin = menu(() => import('../components/admin/DownloadFilesAdmin.vue'))
+const TranslationAdmin = menu(() => import('../components/admin/TranslationAdmin.vue'))
 
 // 스토어 사용
 const appStore = useAppStore()

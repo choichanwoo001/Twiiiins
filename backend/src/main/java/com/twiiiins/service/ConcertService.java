@@ -67,8 +67,12 @@ public class ConcertService {
     public ConcertDto updateConcert(@NonNull Long id, @NonNull ConcertUpdateRequest request) {
         Concert concert = concertRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Concert not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), concert.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Concert changed. Reload before saving.");
+        }
         concertMapper.updateEntityFromUpdateRequest(request, concert);
-        Concert savedConcert = translations.capture(concertRepository.save(concert));
+        Concert savedConcert = translations.capture(concertRepository.saveAndFlush(concert));
         return concertMapper.toDto(savedConcert);
     }
     

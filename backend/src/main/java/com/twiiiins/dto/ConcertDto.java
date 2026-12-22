@@ -20,4 +20,5 @@ public class ConcertDto {
     private String googleMapUrl;
     private String collaborationInfo;
     private Boolean isPast;
+    private Long version;
 }

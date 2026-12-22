@@ -26,6 +26,8 @@ public class DownloadFileUpdateRequest {
     @Pattern(regexp = "upload|dropbox")
     private String downloadSource;
 
+    private Long version;
+
     @AssertTrue(message = "Dropbox links must use HTTPS and an allowed Dropbox host")
     @JsonIgnore
     public boolean isDownloadSourceValid() {

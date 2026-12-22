@@ -16,10 +16,12 @@ public interface MusicMapper {
     MusicDto toDto(Music entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Music toEntity(MusicCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(MusicUpdateRequest request, @MappingTarget Music entity);
 }
 

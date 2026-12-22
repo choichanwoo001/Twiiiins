@@ -16,10 +16,12 @@ public interface ContactMapper {
     ContactDto toDto(Contact entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Contact toEntity(ContactCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(ContactUpdateRequest request, @MappingTarget Contact entity);
 }
 

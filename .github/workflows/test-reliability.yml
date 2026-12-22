@@ -29,11 +29,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - name: Prepare
+      - name: Build backend JAR
+        working-directory: backend
+        shell: bash
         run: |
-          chmod +x backend/gradlew
-          cd backend && ./gradlew bootJar --no-daemon
-          cd ../frontend && npm ci && npm run build
+          chmod +x gradlew
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if ./gradlew bootJar --no-daemon --console=plain 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [[ "$TEST_SUITE" != nightly || "$attempt" -eq 3 ]] ||
+              ! grep -Eq 'https://repo\.maven\.apache\.org/.*Received status code 429([[:space:]]|$)' "$log"; then
+              exit "$status"
+            fi
+            delay=$((attempt * 30))
+            echo "Maven Central returned HTTP 429; retrying in ${delay}s."
+            sleep "$delay"
+          done
+      - name: Prepare frontend and browsers
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
           npx playwright install --with-deps chromium firefox webkit
       - name: Nightly browsers, restart, layout and visual regression
         if: env.TEST_SUITE == 'nightly'

@@ -14,4 +14,5 @@ public class MusicDto {
     private String coverUrl;
     private String linkUrl;
     private Integer displayOrder;
+    private Long version;
 }

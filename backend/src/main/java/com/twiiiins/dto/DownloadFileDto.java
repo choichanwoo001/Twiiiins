@@ -12,4 +12,5 @@ public class DownloadFileDto {
     private String name;
     private String fileUrl;
     private Integer displayOrder;
+    private Long version;
 }

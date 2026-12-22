@@ -1,0 +1,3 @@
+# 0010. 부킹 HQ는 공개 테이블과 분리된 정규화 7개 테이블과 희소 달력 저장을 사용한다
+
+인수인계 데모처럼 전체 부킹 데이터를 단일 JSON 컬럼에 저장하면 서로 다른 화면을 편집하는 팀원 사이에서도 동시 수정 충돌(`409`)이 발생하고, `BOOKING`(`shaggy`) 역할의 읽기·쓰기 차단을 JSON 조각 필터링에 의존하게 된다. 또한 기존 공개 웹사이트의 `concerts`·`contacts` 테이블을 공유하면 부킹 초안 수정이나 삭제가 공개 페이지에 의도치 않게 영향을 줄 위험이 있다. 따라서 부킹 HQ는 `booking_days`, `booking_concerts`, `booking_tour_windows`, `booking_wishes`, `booking_festival_leads`, `booking_venues`, `booking_contacts`의 정규화된 7개 전용 테이블로 완전 분리하고 레코드 단위 JPA `@Version` 낙관적 잠금과 `/api/booking/**` 리소스별 역할 제어를 적용하기로 결정했다. `booking_days`는 `date`를 기본 키로 실제 상태나 메모가 입력된 날짜만 저장(미기록 날짜는 `Not specified`)하는 희소 저장과 `PUT /api/booking/days/{yyyy-MM-dd}` upsert를 사용해 2028년 이후 모든 연도로 자연스럽게 일반화한다.

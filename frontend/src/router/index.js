@@ -11,6 +11,15 @@ import Shop from '../views/Shop.vue'
 import Contact from '../views/Contact.vue'
 import Privacy from '../views/Privacy.vue'
 const Admin = () => import('../views/Admin.vue')
+const BookingLayout = () => import('../booking/BookingLayout.vue')
+const BookingOverview = () => import('../booking/views/BookingOverview.vue')
+const BookingCalendar = () => import('../booking/views/BookingCalendar.vue')
+const BookingConcerts = () => import('../booking/views/BookingConcerts.vue')
+const BookingWindows = () => import('../booking/views/BookingWindows.vue')
+const BookingWishes = () => import('../booking/views/BookingWishes.vue')
+const BookingVenues = () => import('../booking/views/BookingVenues.vue')
+const BookingContacts = () => import('../booking/views/BookingContacts.vue')
+const BookingData = () => import('../booking/views/BookingData.vue')
 import Login from '../views/Login.vue'
 import NewsletterAction from '../views/NewsletterAction.vue'
 import apiClient from '../api/axios'
@@ -71,7 +80,23 @@ const routes = [
     path: '/admin',
     name: 'Admin',
     component: Admin,
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, allowedRoles: ['SUPER_ADMIN', 'ADMIN'] }
+  },
+  {
+    path: '/team/booking',
+    component: BookingLayout,
+    redirect: '/team/booking/overview',
+    meta: { requiresAuth: true, hideSiteChrome: true, allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'BOOKING'] },
+    children: [
+      { path: 'overview', name: 'BookingOverview', component: BookingOverview },
+      { path: 'calendar', name: 'BookingCalendar', component: BookingCalendar },
+      { path: 'concerts', name: 'BookingConcerts', component: BookingConcerts },
+      { path: 'windows', name: 'BookingWindows', component: BookingWindows },
+      { path: 'wishes', name: 'BookingWishes', component: BookingWishes, meta: { allowedRoles: ['SUPER_ADMIN', 'ADMIN'] } },
+      { path: 'venues', name: 'BookingVenues', component: BookingVenues, meta: { allowedRoles: ['SUPER_ADMIN', 'ADMIN'] } },
+      { path: 'contacts', name: 'BookingContacts', component: BookingContacts, meta: { allowedRoles: ['SUPER_ADMIN', 'ADMIN'] } },
+      { path: 'data', name: 'BookingData', component: BookingData, meta: { allowedRoles: ['SUPER_ADMIN', 'ADMIN'] } }
+    ]
   }
 ]
 
@@ -89,25 +114,40 @@ const router = createRouter({
   }
 })
 
-// 인증 가드
+// 인증 및 역할 가드
 router.beforeEach(async (to) => {
   if (to.name === 'Media' && to.query.section === 'news') {
     const { section, ...query } = to.query
     return { name: 'News', query, hash: to.hash }
   }
   const appStore = useAppStore()
-  if (!to.meta.requiresAuth && to.name !== 'Login') return true
+  const requiresAuth = to.matched.some((r) => r.meta.requiresAuth)
+  if (!requiresAuth && to.name !== 'Login') return true
+
   if (localStorage.getItem('token')) {
     try {
-      const response = await apiClient.get('/auth/me')
-      appStore.setUser(response.data.data)
-      if (to.name === 'Login') return { name: 'Admin' }
+      const response = await apiClient.get('/auth/me', { handleErrorLocally: true })
+      const userData = response.data.data
+      appStore.setUser(userData)
+      const role = userData?.role || 'ADMIN'
+
+      if (to.name === 'Login') {
+        return role === 'BOOKING' ? '/team/booking/overview' : { name: 'Admin' }
+      }
+
+      const restricted = [...to.matched].reverse().find((r) => Array.isArray(r.meta.allowedRoles))
+      if (restricted && !restricted.meta.allowedRoles.includes(role)) {
+        return role === 'BOOKING' ? '/team/booking/overview' : { name: 'Admin' }
+      }
+
       return true
-    } catch { appStore.logout(); localStorage.removeItem('user') }
+    } catch {
+      appStore.logout()
+      localStorage.removeItem('user')
+    }
   }
-  if (to.meta.requiresAuth) return { name: 'Login', query: { redirect: to.fullPath } }
+  if (requiresAuth) return { name: 'Login', query: { redirect: to.fullPath } }
   return true
 })
 
 export default router
-

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>TWIIIINS · Google Calendar</title>
+</head>
+<body>
+  <script type="module">
+    const params = new URLSearchParams(location.search)
+    history.replaceState(null, '', location.pathname)
+    let result = params.get('error') === 'access_denied' ? 'cancelled' : 'failed'
+    try {
+      const token = localStorage.getItem('token')
+      const code = params.get('code')
+      const state = params.get('state')
+      if (token && code && state && !params.has('error')) {
+        const response = await fetch('/api/booking/google-calendar/connect', {
+          method: 'POST', redirect: 'error', cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, state }),
+          signal: AbortSignal.timeout(35000)
+        })
+        if (response.status === 409) result = 'conflict'
+        else if (response.ok && (await response.json()).data?.connected) result = 'connected'
+      }
+    } catch {
+      result = 'failed'
+    } finally {
+      location.replace('/team/booking/calendar?google=' + result)
+    }
+  </script>
+</body>
+</html>

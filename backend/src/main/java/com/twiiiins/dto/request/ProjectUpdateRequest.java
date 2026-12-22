@@ -59,6 +59,8 @@ public class ProjectUpdateRequest {
     @Size(max = 20)
     private List<@Valid ReviewRequest> reviews;
 
+    private Long version;
+
     @Getter
     @Setter
     public static class ReviewRequest {

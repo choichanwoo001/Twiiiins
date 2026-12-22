@@ -34,8 +34,8 @@
           <router-link to="/projects" @click="closeMobileMenu">{{ t('PROJECTS') }}</router-link>
           
           <!-- MEDIA (Accordion) -->
-          <div class="mobile-menu-item" :class="{ active: isMediaMenuOpen }" @click="toggleMediaMenu">{{ t('MEDIA') }}</div>
-          <div v-show="isMediaMenuOpen" class="mobile-sub-menu">
+          <button type="button" class="mobile-menu-item" :class="{ active: isMediaMenuOpen }" :aria-expanded="isMediaMenuOpen" aria-controls="mobile-media-menu" @click="toggleMediaMenu">{{ t('MEDIA') }}</button>
+          <div v-show="isMediaMenuOpen" id="mobile-media-menu" class="mobile-sub-menu">
             <router-link to="/media?section=music" class="mobile-sub-link" @click.stop="closeMobileMenu">{{ t('MUSIC') }}</router-link>
             <router-link to="/media?section=videos" class="mobile-sub-link" @click.stop="closeMobileMenu">{{ t('VIDEOS') }}</router-link>
             <router-link to="/media?section=photos" class="mobile-sub-link" @click.stop="closeMobileMenu">{{ t('PHOTOS') }}</router-link>
@@ -65,7 +65,7 @@
       </a>
     </div>
 
-    <footer v-if="!isEditorPage && !isHomePage" ref="legalFooter" class="legal-footer">
+    <footer v-if="!isEditorPage && !isHomePage" class="legal-footer">
       <router-link to="/privacy">{{ websiteLanguage === 'de' ? 'Datenschutz & Bedingungen' : 'Privacy & Terms' }}</router-link>
       <button type="button" @click="cookieSettingsOpen = true">{{ websiteLanguage === 'de' ? 'Cookie-Einstellungen' : 'Cookie settings' }}</button>
     </footer>
@@ -95,17 +95,6 @@ const appStore = useAppStore()
 const isMobileMenuOpen = ref(false) // 모바일 메뉴 상태
 const isMediaMenuOpen = ref(false) // 미디어 서브메뉴 토글 상태
 const { isMobile } = useMobile()
-const legalFooter = ref(null)
-
-// Keep the social bar close even when translated footer links wrap to two rows.
-watch(legalFooter, (footer, _, onCleanup) => {
-  if (!footer) return
-  const updateHeight = () => footer.parentElement.style.setProperty('--legal-footer-height', `${footer.getBoundingClientRect().height}px`)
-  const observer = new ResizeObserver(updateHeight)
-  observer.observe(footer)
-  updateHeight()
-  onCleanup(() => observer.disconnect())
-}, { flush: 'post' })
 
 // 스크롤 관련 로직 Composable 사용
 const { 

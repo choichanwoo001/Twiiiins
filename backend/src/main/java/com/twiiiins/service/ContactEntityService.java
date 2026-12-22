@@ -51,10 +51,14 @@ public class ContactEntityService {
     public ContactDto updateContact(@NonNull Long id, @NonNull ContactUpdateRequest request) {
         Contact contact = contactRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Contact not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), contact.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Contact changed. Reload before saving.");
+        }
         
         contactMapper.updateEntityFromUpdateRequest(request, contact);
         
-        Contact savedContact = translations.capture(contactRepository.save(Objects.requireNonNull(contact, "Contact must not be null")));
+        Contact savedContact = translations.capture(contactRepository.saveAndFlush(Objects.requireNonNull(contact, "Contact must not be null")));
         return contactMapper.toDto(savedContact);
     }
     
