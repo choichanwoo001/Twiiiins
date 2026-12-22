@@ -12,6 +12,31 @@ spec.loader.exec_module(operations)
 
 
 class NewsletterOperationsTest(unittest.TestCase):
+    def test_monitor_checks_progress_without_exposing_rows_or_sending_mail(self):
+        for values, state, failed in [
+            ('0 1 0 0 0 0 0', 'READY', False),
+            ('0 1 1 7 5 0 1', 'PROCESSING', False),
+            ('0 1 0 2 0 0 2', 'PROCESSING', False),
+            ('0 5 0 1 1 0 0', 'DAILY_LIMIT', False),
+            ('1 5 0 1 1 0 0', 'SMTP_PAUSED', True),
+            ('0 5 0 0 0 1 0', 'SENDING_STALLED', True),
+            ('0 1 0 1 1 0 0', 'QUEUE_STALLED', True),
+        ]:
+            with self.subTest(state=state), patch.object(operations, 'sql', return_value=values) as sql, \
+                 patch.object(operations, 'environment', return_value={'NEWSLETTER_DAILY_LIMIT': '5', 'SMTP_PASSWORD': 'private'}), \
+                 patch.object(operations, 'request', return_value={'available': True}) as request, \
+                 patch('builtins.print') as output:
+                if failed:
+                    with self.assertRaisesRegex(RuntimeError, state):
+                        operations.monitor()
+                else:
+                    operations.monitor()
+                self.assertEqual(json.loads(output.call_args.args[0])['state'], state)
+                self.assertNotIn('private', output.call_args.args[0])
+                request.assert_called_once_with('/newsletter/status')
+                self.assertTrue(sql.call_args.args[0].startswith('SELECT'))
+                self.assertNotIn('email', sql.call_args.args[0])
+
     def test_successful_commands_can_return_only_a_message(self):
         response = io.BytesIO(json.dumps({'success': True, 'message': 'Test queued'}).encode())
         with patch.object(operations.urllib.request, 'urlopen', return_value=response):

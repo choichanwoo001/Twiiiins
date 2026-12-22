@@ -23,6 +23,7 @@ public interface ProjectMapper {
     Project.Review toReview(ProjectDto.ReviewDto reviewDto);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Project toEntity(ProjectCreateRequest request);
 
     Project.Review toReview(ProjectCreateRequest.ReviewRequest reviewRequest);
@@ -31,6 +32,7 @@ public interface ProjectMapper {
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(ProjectUpdateRequest request, @MappingTarget Project entity);
 
     @AfterMapping

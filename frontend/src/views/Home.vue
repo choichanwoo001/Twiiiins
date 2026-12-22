@@ -1,7 +1,7 @@
 <template>
   <div class="home fullpage-scroll" ref="scrollContainer">
     <!-- 히어로 섹션 (메인 이미지) -->
-    <section class="hero-section">
+    <section id="home-intro" class="hero-section">
       <div class="hero-image">
         <picture>
           <source media="(max-width: 64rem)" :srcset="homeSrcset" sizes="192vw">
@@ -21,8 +21,22 @@
       </div>
     </section>
 
+    <div class="page-indicators">
+      <button
+        v-for="(section, index) in sections"
+        :key="section.id"
+        type="button"
+        class="indicator"
+        :class="{ active: currentSection === index }"
+        :aria-label="t(section.label)"
+        :aria-controls="section.id"
+        :aria-current="currentSection === index ? 'true' : undefined"
+        @click="scrollToSection(index)"
+      ></button>
+    </div>
+
     <!-- 이벤트 섹션 (붉은색 배경) -->
-    <section class="events-section">
+    <section id="home-events" class="events-section">
       <div class="events-container">
         <h2 class="events-title">{{ t('UPCOMING EVENTS') }}</h2>
         <div class="events-list" v-if="events && events.length > 0">
@@ -35,7 +49,9 @@
               <div class="event-location">{{ event.location }}</div>
               <div class="event-name">{{ event.name }}</div>
             </div>
-            <div class="event-arrow" @click="goToConcert">↗</div>
+            <RouterLink to="/concerts" class="event-arrow" :aria-label="`${t('CONCERTS')} · ${event.location} · ${event.date}`">
+              <span aria-hidden="true">↗</span>
+            </RouterLink>
           </div>
         </div>
         <div v-else class="no-events">
@@ -44,16 +60,6 @@
       </div>
     </section>
 
-    <!-- 페이지 인디케이터 -->
-    <div class="page-indicators">
-      <div 
-        v-for="(section, index) in sections" 
-        :key="index"
-        class="indicator"
-        :class="{ active: currentSection === index }"
-        @click="scrollToSection(index)"
-      ></div>
-    </div>
   </div>
 </template>
 
@@ -61,7 +67,6 @@
 import { t, websiteLocale, translateContent } from '../composables/useWebsiteTranslation'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useConcertStore } from '../stores'
-import { useRouter } from 'vue-router'
 import { formatDate } from '../utils/commonHelpers'
 import { logError } from '../utils/errorHandler'
 
@@ -73,7 +78,6 @@ const homeSrcset = `${homeImg1280} 1280w, ${homeImg1920} 1920w`
 
 // 스토어 사용
 const concertStore = useConcertStore()
-const router = useRouter()
 
 // 이벤트 데이터 (스토어에서 가져온 데이터를 변환)
 const events = computed(() => {
@@ -112,7 +116,10 @@ const loadEvents = async () => {
 // 페이지 인디케이터 관련
 const scrollContainer = ref(null)
 const currentSection = ref(0)
-const sections = ref(['hero', 'events'])
+const sections = [
+  { id: 'home-intro', label: 'Introduction' },
+  { id: 'home-events', label: 'Upcoming Events' },
+]
 
 // 섹션으로 스크롤하는 함수
 const scrollToSection = (index) => {
@@ -130,7 +137,7 @@ const handleScroll = () => {
     const scrollTop = scrollContainer.value.scrollTop
     const sectionHeight = window.innerHeight
     const newSection = Math.round(scrollTop / sectionHeight)
-    currentSection.value = Math.min(newSection, sections.value.length - 1)
+    currentSection.value = Math.min(newSection, sections.length - 1)
     
     // 현재 섹션에 따라 body에 클래스 추가/제거
     if (currentSection.value === 1) {
@@ -139,11 +146,6 @@ const handleScroll = () => {
       document.body.classList.remove('events-section-active')
     }
   }
-}
-
-// Concert 페이지로 이동하는 함수
-const goToConcert = () => {
-  router.push('/concerts')
 }
 
 // 페이지 진입 시 body에 클래스 추가, 페이지 나갈 때 제거
@@ -335,6 +337,8 @@ onUnmounted(() => {
 }
 
 .event-arrow {
+  color: inherit;
+  text-decoration: none;
   font-size: 1.5rem; /* 화살표 크기 키움 */
   font-weight: 300; /* 얇게 */
   min-width: 1.5rem;
@@ -344,6 +348,7 @@ onUnmounted(() => {
   transition: all 0.3s ease;
   transform: rotate(0deg); /* 초기 상태 */
 }
+.event-arrow:focus-visible, .indicator:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
 .event-arrow:hover {
   transform: scale(1.2) translate(2px, -2px); /* 호버 시 우상단으로 살짝 이동 */

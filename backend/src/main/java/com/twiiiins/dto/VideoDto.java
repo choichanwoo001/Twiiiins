@@ -12,4 +12,5 @@ public class VideoDto {
     private String title;
     private String embedUrl;
     private Integer displayOrder;
+    private Long version;
 }

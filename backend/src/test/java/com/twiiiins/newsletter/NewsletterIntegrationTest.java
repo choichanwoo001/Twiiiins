@@ -44,6 +44,7 @@ class NewsletterIntegrationTest {
     @Autowired DeliveryRepository deliveries;
     @Autowired MailAttemptRepository attempts;
     @Autowired NewsletterWorker worker;
+    @Autowired NewsletterRetention retention;
     @Autowired NewsletterQueue queue;
     @Autowired NewsletterSettings settings;
     @Autowired MailGateRepository gates;
@@ -446,7 +447,7 @@ class NewsletterIntegrationTest {
             .content(json.writeValueAsString(Map.of("version", item.getVersion())))).andExpect(status().isConflict());
         mvc.perform(get("/api/media/news")).andExpect(jsonPath("$.data.length()").value(0));
         mvc.perform(get("/api/media/news/" + item.getId())).andExpect(status().isNotFound());
-        Mailing mailing = mailings.findByNewsId(item.getId()).orElseThrow();
+        Mailing mailing = mailings.findAllByNewsId(item.getId()).get(0);
         var queued = deliveries.findByMailingIdOrderByIdAsc(mailing.getId()).stream().map(Delivery::getId).toList();
         assertEquals(1, queued.size());
 
@@ -501,6 +502,118 @@ class NewsletterIntegrationTest {
             .content(legacyRequest))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.publishToNews").value(true));
         mvc.perform(get("/api/media/news/" + draft.getId())).andExpect(status().isOk());
+    }
+
+    private NewsDto bilingualDraftWithEnglishPdf() {
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setBodyEn("<p>Hello</p>");
+        request.setTitleDe("Deutscher Titel");
+        request.setBodyDe("<p>Hallo</p>");
+        request.setPdfUrlEn("/uploads/file/english.pdf");
+        request.setPdfFilenameEn("Programme.pdf");
+        return news.createNews(request);
+    }
+
+    @Test void previewTestAndAllSubscribersUseTheSameFrozenFallbackAttachment() {
+        Subscriber reader = active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = bilingualDraftWithEnglishPdf();
+        var preview = mailingService.preview(item.getId(), "de");
+        assertEquals("Deutscher Titel", preview.get("title"));
+        assertEquals("/uploads/file/english.pdf", preview.get("pdfUrl"));
+        assertEquals("Programme.pdf", preview.get("pdfFilename"));
+        assertTrue(preview.get("html").toString().contains("Hallo"));
+        mailingService.test(item.getId(), "de", "admin@example.com");
+        mailingService.send(item.getId(), item.getVersion(), false);
+
+        NewsUpdateRequest changed = new NewsUpdateRequest();
+        changed.setTitle("New title");
+        changed.setBodyEn("<p>New body</p>");
+        changed.setPdfUrlEn("/uploads/file/new.pdf");
+        changed.setPdfFilenameEn("New.pdf");
+        news.updateNews(item.getId(), changed);
+        reader.setLanguage("en");
+        subscribers.saveAndFlush(reader);
+
+        var test = worker.claim();
+        assertEquals("[TEST] Deutscher Titel", test.title());
+        assertEquals(preview.get("html"), test.html());
+        assertEquals(preview.get("pdfUrl"), test.pdfUrl());
+        assertEquals(preview.get("pdfFilename"), test.pdfFilename());
+        queue.finish(test.id(), NewsletterQueue.Outcome.ACCEPTED, null);
+        var actual = worker.claim();
+        assertEquals(preview.get("title"), actual.title());
+        assertTrue(actual.html().contains("Hallo"));
+        assertTrue(actual.html().contains("Programme.pdf"));
+        assertTrue(actual.unsubscribe().endsWith("&lang=de"));
+        assertEquals(preview.get("pdfUrl"), actual.pdfUrl());
+        assertEquals(preview.get("pdfFilename"), actual.pdfFilename());
+        verifyNoInteractions(sender);
+    }
+
+    @Test void missingStoredPdfFailsBeforeSmtpWithoutSendingAPartialMessage() {
+        active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("PDF issue");
+        request.setPdfUrlEn("/uploads/file/" + UUID.randomUUID() + ".pdf");
+        NewsDto item = news.createNews(request);
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false);
+        tickQueuedMail();
+        Delivery delivery = deliveries.findByMailingIdOrderByIdAsc(mailing.getId()).get(0);
+        assertEquals("WAITING", delivery.getStatus());
+        assertEquals("MAIL_PREPARATION", delivery.getErrorCode());
+        assertEquals(0, attempts.count());
+        verify(sender, never()).send(any(MimeMessage.class));
+    }
+
+    @Test void eachPdfKeepsItsOwnFilenameEvenWhenOneFilenameIsMissing() {
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setTitleDe("Deutscher Titel");
+        request.setPdfUrlEn("/uploads/file/en.pdf");
+        request.setPdfUrlDe("/uploads/file/de.pdf");
+        request.setPdfFilenameDe("Programm.pdf");
+        NewsDto item = news.createNews(request);
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false);
+        assertEquals("/uploads/file/en.pdf", mailing.getPdfUrlEn());
+        assertNull(mailing.getPdfFilenameEn());
+        assertFalse(mailing.getHtmlEn().contains("Programm.pdf"));
+        assertEquals("/uploads/file/de.pdf", mailing.getPdfUrlDe());
+        assertEquals("Programm.pdf", mailing.getPdfFilenameDe());
+        assertTrue(mailing.getHtmlDe().contains("Programm.pdf"));
+    }
+
+    @Test void singleLanguageRequiresOwnContentAndDoesNotBorrowAnAttachment() {
+        active("reader@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = bilingualDraftWithEnglishPdf();
+        Mailing mailing = mailingService.send(item.getId(), item.getVersion(), false, "de", null);
+        assertEquals("English title", mailing.getTitleEn());
+        assertNull(mailing.getHtmlEn());
+        assertNull(mailing.getPdfUrlEn());
+        var actual = worker.claim();
+        assertEquals("Deutscher Titel", actual.title());
+        assertTrue(actual.html().contains("Hallo"));
+        assertFalse(actual.html().contains("english.pdf"));
+        assertNull(actual.pdfUrl());
+        assertNull(actual.pdfFilename());
+
+        NewsCreateRequest request = new NewsCreateRequest();
+        request.setDate(LocalDate.now());
+        request.setTitle("English title");
+        request.setPdfUrlEn("/uploads/file/english.pdf");
+        request.setTitleDe("Titel");
+        request.setBodyDe("<p>&nbsp;</p>");
+        NewsDto partial = news.createNews(request);
+        assertThrows(IllegalArgumentException.class,
+            () -> mailingService.send(partial.getId(), partial.getVersion(), false, "de", null));
+        assertTrue(mailings.findAllByNewsId(partial.getId()).isEmpty());
+        verifyNoInteractions(sender);
     }
 
     @Test void idempotentSnapshotUsesRecipientLanguageAndSkipsUnsubscribed() {
@@ -629,6 +742,49 @@ class NewsletterIntegrationTest {
         assertEquals("de", deliveries.findAll().get(0).getLanguage());
     }
 
+    @Test void languageRoundsSkipPreviouslyRegisteredMailboxesEvenAfterDeliveryCleanup() {
+        Subscriber english = active("english.round@gmail.com", "en");
+        Subscriber german = active("german@example.com", "de");
+        clearNotificationJobs();
+        NewsDto item = draft();
+        var englishAudience = mailingService.audience(item.getId(), "en");
+        Mailing en = mailingService.send(item.getId(), item.getVersion(), false, "en", englishAudience);
+        assertEquals("en", en.getAudienceLanguage());
+        assertEquals(List.of(english.getId()), deliveries.findByMailingIdOrderByIdAsc(en.getId()).stream().map(Delivery::getSubscriberId).toList());
+        assertEquals(en.getId(), mailingService.send(item.getId(), item.getVersion(), false, "en", englishAudience).getId());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> mailingService.send(item.getId(), item.getVersion(), false));
+
+        deliveries.deleteAll();
+        Instant now = Instant.now().plusSeconds(60);
+        legacyGmail("eng.lishround@gmail.com", "de", "ACTIVE", now, null, now);
+        var germanAudience = mailingService.audience(item.getId(), "de");
+        assertEquals(1, germanAudience.de());
+        Mailing de = mailingService.send(item.getId(), item.getVersion(), false, "de", germanAudience);
+        assertEquals("de", de.getAudienceLanguage());
+        assertEquals(List.of(german.getId()), deliveries.findByMailingIdOrderByIdAsc(de.getId()).stream().map(Delivery::getSubscriberId).toList());
+        assertEquals(2, mailings.findAllByNewsId(item.getId()).size());
+    }
+
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void languageAudienceRequiresReconfirmationWhenAMailboxChangesWithoutChangingCounts() throws Exception {
+        Subscriber original = active("original@example.com", "en");
+        active("german@example.com", "de");
+        NewsDto item = draft();
+        String audienceJson = mvc.perform(get("/api/admin/newsletter/audience")
+                .param("newsId", item.getId().toString()).param("audienceLanguage", "en"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.en").value(1))
+            .andExpect(jsonPath("$.data.de").value(0)).andReturn().getResponse().getContentAsString();
+        subscriptions.exclude(original.getId());
+        active("replacement@example.com", "en");
+        String request = json.writeValueAsString(Map.of("version", item.getVersion(), "audienceLanguage", "en",
+            "expectedAudience", json.readTree(audienceJson).get("data")));
+        mvc.perform(post("/api/admin/news/" + item.getId() + "/send").contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isConflict());
+        assertEquals(0, mailings.count());
+        assertEquals("DRAFT", news.adminGet(item.getId()).getStatus());
+    }
+
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void dailyUsageCountsCurrentUtcDayAndReportsResetEvenWhenRemainingIsZero() throws Exception {
         Instant day = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS);
@@ -672,7 +828,7 @@ class NewsletterIntegrationTest {
         legacyGmail("c.leanupfan@gmail.com", "de", "UNSUBSCRIBED", null, null, now.minus(Duration.ofDays(31)));
         clearNotificationJobs();
 
-        worker.cleanup();
+        retention.cleanup();
         assertEquals(1, subscribers.count());
         assertEquals("UNSUBSCRIBED", subscribers.findById(older.getId()).orElseThrow().getStatus());
         assertEquals(0, mailingService.audience().total());
@@ -768,11 +924,46 @@ class NewsletterIntegrationTest {
 
     @Test void failedEnvelopePreparationLeavesTheDeliveryWaitingWithoutConsumingAnAttempt() {
         active("render-failure@example.com", "en");
-        assertThrows(IllegalStateException.class, () -> queue.claim((delivery, subscriber) -> {
+        Long first = deliveries.findAll().get(0).getId();
+        active("healthy@example.com", "en");
+        assertNull(queue.claim((delivery, subscriber) -> {
             throw new IllegalStateException("Test render failure");
         }));
         assertEquals(0, attempts.count());
-        assertEquals("WAITING", deliveries.findAll().get(0).getStatus());
+        Delivery waiting = deliveries.findById(first).orElseThrow();
+        assertEquals("WAITING", waiting.getStatus());
+        assertNotEquals(first, worker.claim().id());
+        waiting.setNextAttempt(Instant.EPOCH);
+        deliveries.save(waiting);
+        assertEquals(first, worker.claim().id());
+        assertEquals(0, deliveries.findById(first).orElseThrow().getPreparationFailures());
+    }
+
+    @Test void preparationFailureStopsAfterThreeRetriesAndManualRetryStartsFresh() {
+        active("retry@example.com", "en");
+        clearNotificationJobs();
+        NewsDto item = draft();
+        mailingService.send(item.getId(), item.getVersion());
+        Delivery delivery = deliveries.findAll().get(0);
+        for (int seconds : new int[]{60, 300, 1500, 0}) {
+            delivery.setNextAttempt(Instant.EPOCH);
+            deliveries.save(delivery);
+            Instant before = Instant.now();
+            assertNull(queue.claim((d, subscriber) -> { throw new IllegalStateException(); }));
+            delivery = deliveries.findById(delivery.getId()).orElseThrow();
+            if (seconds > 0) {
+                assertEquals("WAITING", delivery.getStatus());
+                assertFalse(delivery.getNextAttempt().isBefore(before.plusSeconds(seconds).minusMillis(1)));
+                assertFalse(delivery.getNextAttempt().isAfter(Instant.now().plusSeconds(seconds).plusMillis(1)));
+            }
+        }
+        assertEquals("FAILED", delivery.getStatus());
+        assertEquals(0, delivery.getAttempts());
+        assertEquals(0, attempts.count());
+        assertNotNull(delivery.getFinishedAt());
+        assertNull(worker.claim());
+        queue.retry(delivery.getId());
+        assertEquals(0, deliveries.findById(delivery.getId()).orElseThrow().getPreparationFailures());
         assertNotNull(worker.claim());
     }
     @Test void smtpMessageContainsPlainAndHtmlAndSingleRecipient() throws Exception {
@@ -816,6 +1007,42 @@ class NewsletterIntegrationTest {
             .andExpect(status().isServiceUnavailable());
         assertTrue(subscribers.findAll().isEmpty()); assertNotNull(draft());
     }
+    @Test void retentionDrainsMultipleBatchesAndCountsEachResultOnce() {
+        Instant expired = Instant.now().minus(Duration.ofDays(91));
+        Mailing mailing = new Mailing();
+        mailing.setNewsId(42L);
+        mailing.setTitleEn("test");
+        mailing.setTitleDe("test");
+        Long id = mailings.save(mailing).getId();
+        for (int i = 0; i < 104; i++) {
+            Subscriber subscriber = new Subscriber();
+            subscriber.setEmail("batch" + i + "@example.com");
+            subscriber.setUpdatedAt(expired);
+            Delivery delivery = new Delivery();
+            delivery.setKind("NEWS");
+            delivery.setSubscriberId(subscribers.save(subscriber).getId());
+            delivery.setMailingId(id);
+            delivery.setStatus(List.of("ACCEPTED", "FAILED", "SKIPPED", "UNKNOWN").get(i % 4));
+            delivery.setFinishedAt(expired);
+            deliveries.save(delivery);
+        }
+        var expiredSession = new AdminSession();
+        expiredSession.setTokenHash(Tokens.hash("expired"));
+        expiredSession.setExpiresAt(expired);
+        expiredSession.setUsername("expired");
+        sessions.save(expiredSession);
+        retention.cleanup();
+        retention.cleanup();
+        Mailing result = mailings.findById(id).orElseThrow();
+        assertEquals(26, result.getAcceptedCount());
+        assertEquals(26, result.getFailedCount());
+        assertEquals(26, result.getSkippedCount());
+        assertEquals(26, result.getUnknownCount());
+        assertEquals(0, deliveries.count());
+        assertEquals(0, subscribers.count());
+        assertEquals(0, sessions.count());
+    }
+
     @Test void retentionRemovesExpiredPersonalDataAndPreservesMailingCounts() {
         Subscriber pending = new Subscriber(); pending.setEmail("expired-pending@example.com"); pending.setUpdatedAt(Instant.now().minusSeconds(8 * 86400)); subscribers.save(pending);
         Subscriber removed = new Subscriber(); removed.setEmail("removed@example.com"); removed.setStatus("UNSUBSCRIBED"); removed.setUpdatedAt(Instant.now().minusSeconds(31 * 86400)); subscribers.save(removed);
@@ -823,11 +1050,11 @@ class NewsletterIntegrationTest {
         NewsDto item = draft(); Mailing mailing = mailingService.send(item.getId(), item.getVersion());
         NewsletterWorker.Envelope envelope = worker.claim(); queue.finish(envelope.id(), NewsletterQueue.Outcome.ACCEPTED, null);
         Delivery delivery = deliveries.findById(envelope.id()).orElseThrow(); delivery.setFinishedAt(Instant.now().minusSeconds(91 * 86400)); deliveries.save(delivery);
-        worker.cleanup();
+        retention.cleanup();
         assertTrue(subscribers.findByEmail(pending.getEmail()).isEmpty()); assertTrue(subscribers.findByEmail(removed.getEmail()).isEmpty());
         assertTrue(subscribers.findByEmail("retain-active@example.com").isPresent()); assertFalse(deliveries.existsById(envelope.id()));
         assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
-        worker.cleanup(); assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
+        retention.cleanup(); assertEquals(1, mailings.findById(mailing.getId()).orElseThrow().getAcceptedCount());
     }
     @Test void actualSmtpTransportDeliversMimeToLocalServerOnly() throws Exception {
         try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
@@ -986,5 +1213,68 @@ class NewsletterIntegrationTest {
         old.setHtmlEn("<h1>Legacy queued body</h1>"); mailings.save(old);
         envelope = worker.claim(); assertNotNull(envelope); assertTrue(envelope.html().contains("<h1>Legacy queued body</h1>"));
         assertTrue(envelope.html().contains("/newsletter/unsubscribe?token="));
+    }
+
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
+    void pdfNewsletterUploadsPublishesPreviewsAndAttachesPdfToMimeEmail() throws Exception {
+        byte[] pdfBytes;
+        try (var doc = new org.apache.pdfbox.pdmodel.PDDocument(); var out = new java.io.ByteArrayOutputStream()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4));
+            doc.save(out);
+            pdfBytes = out.toByteArray();
+        }
+        var badFile = new org.springframework.mock.web.MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
+        mvc.perform(multipart("/api/admin/newsletter/pdf").file(badFile)).andExpect(status().isBadRequest());
+
+        var pdfFile = new org.springframework.mock.web.MockMultipartFile("file", "TWIIIINS-Dec-2026.pdf", "application/pdf", pdfBytes);
+        String uploadResp = mvc.perform(multipart("/api/admin/newsletter/pdf").file(pdfFile))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.filename").value("TWIIIINS-Dec-2026.pdf"))
+            .andExpect(jsonPath("$.data.previewUrls[0]").exists())
+            .andReturn().getResponse().getContentAsString();
+        String pdfUrl = json.readTree(uploadResp).path("data").path("url").asText();
+        String previewSliceUrl = json.readTree(uploadResp).path("data").path("previewUrls").get(0).asText();
+        assertTrue(pdfUrl.startsWith("/uploads/file/"));
+        assertTrue(previewSliceUrl.startsWith("/uploads/file/pdf-previews/"));
+
+        var req = new java.util.HashMap<String, Object>();
+        req.put("date", "2026-12-01");
+        req.put("title", "December 2026 Newsletter");
+        req.put("bodyEn", "");
+        req.put("pdfUrlEn", pdfUrl);
+        req.put("pdfFilenameEn", "TWIIIINS-Dec-2026.pdf");
+        String created = mvc.perform(post("/api/admin/news").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(req)))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = json.readTree(created).path("data").path("id").asLong();
+
+        mvc.perform(post("/api/admin/news/" + id + "/publish")).andExpect(status().isOk());
+        mvc.perform(get("/api/media/news/" + id).param("lang", "en"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.pdfUrlEn").value(pdfUrl))
+            .andExpect(jsonPath("$.data.pdfFilenameEn").value("TWIIIINS-Dec-2026.pdf"));
+
+        Map<String, Object> previewDe = mailingService.preview(id, "de");
+        assertEquals("December 2026 Newsletter", previewDe.get("title"));
+        assertEquals(pdfUrl, previewDe.get("pdfUrl"));
+        assertTrue(previewDe.get("html").toString().contains("Open / Download PDF"));
+        assertTrue(previewDe.get("html").toString().contains(previewSliceUrl));
+
+        active("pdf-reader@example.com", "en"); clearNotificationJobs();
+        NewsDto saved = news.adminGet(id);
+        mailingService.send(id, saved.getVersion());
+        tickQueuedMail();
+
+        var captor = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(captor.capture());
+        MimeMessage message = captor.getValue();
+        message.saveChanges();
+        assertTrue(message.getContentType().startsWith("multipart/mixed"));
+        var mixed = (jakarta.mail.Multipart) message.getContent();
+        assertEquals(2, mixed.getCount());
+        var attachmentPart = mixed.getBodyPart(1);
+        assertEquals(jakarta.mail.Part.ATTACHMENT, attachmentPart.getDisposition());
+        assertEquals("TWIIIINS-Dec-2026.pdf", attachmentPart.getFileName());
+        assertArrayEquals(pdfBytes, attachmentPart.getInputStream().readAllBytes());
+        assertEquals("ACCEPTED", deliveries.findAll().get(0).getStatus());
     }
 }

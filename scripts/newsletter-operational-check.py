@@ -64,6 +64,41 @@ def request(path, body=None, token=None, method=None):
         raise RuntimeError('API request failed, HTTP ' + str(error.code)) from None
 
 
+def monitor():
+    # The worker resets its allowance at midnight UTC. Never select recipient or message fields.
+    env = environment()
+    limit = int(env.get('NEWSLETTER_DAILY_LIMIT') or 500)
+    available = request('/newsletter/status')['available']
+    if not isinstance(available, bool) or limit <= 0:
+        raise RuntimeError('Invalid newsletter readiness or allowance')
+    paused, used, recent, waiting, overdue, stuck, preparing = map(int, sql("""
+        SELECT (SELECT paused + 0 FROM newsletter_gate WHERE id=1),
+               (SELECT COUNT(*) FROM newsletter_attempts WHERE attempted_at >= UTC_DATE()),
+               (SELECT COUNT(*) FROM newsletter_attempts WHERE attempted_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE),
+               COUNT(CASE WHEN status='WAITING' THEN 1 END),
+               COUNT(CASE WHEN status='WAITING' AND next_attempt <= UTC_TIMESTAMP() - INTERVAL 15 MINUTE THEN 1 END),
+               COUNT(CASE WHEN status='SENDING' AND attempted_at <= UTC_TIMESTAMP() - INTERVAL 15 MINUTE THEN 1 END),
+               COUNT(CASE WHEN status='WAITING' AND error_code='MAIL_PREPARATION' THEN 1 END)
+        FROM newsletter_deliveries WHERE status IN ('WAITING','SENDING');
+    """.strip()).split())
+    if paused:
+        state = 'SMTP_PAUSED'
+    elif stuck:
+        state = 'SENDING_STALLED'
+    elif not available:
+        state = 'UNAVAILABLE' if waiting or env.get('NEWSLETTER_ENABLED', '').lower() == 'true' else 'DISABLED'
+    elif waiting and used >= limit:
+        state = 'DAILY_LIMIT'
+    elif overdue and not recent:
+        state = 'QUEUE_STALLED'
+    else:
+        state = 'PROCESSING' if waiting else 'READY'
+    print(json.dumps(dict(state=state, waiting=waiting, overdue=overdue, preparing=preparing,
+                          stuck=stuck, dailyUsed=used, dailyLimit=limit)), flush=True)
+    if state in ('SMTP_PAUSED', 'SENDING_STALLED', 'UNAVAILABLE', 'QUEUE_STALLED'):
+        raise RuntimeError('Newsletter queue requires attention: ' + state)
+
+
 def preflight():
     pending = int(sql("SELECT COUNT(*) FROM newsletter_deliveries WHERE status IN ('WAITING','SENDING');"))
     env = environment()
@@ -230,7 +265,9 @@ def verify():
 if __name__ == '__main__':
     try:
         operation = sys.argv[1] if len(sys.argv) == 2 else ''
-        if operation == 'preflight':
+        if operation == 'monitor':
+            monitor()
+        elif operation == 'preflight':
             preflight()
         elif operation == 'diagnose':
             diagnose()

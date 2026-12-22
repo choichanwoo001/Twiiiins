@@ -48,6 +48,8 @@ npm run dev:dummy
 관리자 작업에는 위의 실제 로컬 연결을 사용하세요.
 `start-local.ps1`을 다시 실행하면 실제 연결 설정으로 돌아갑니다.
 
+별도 공개 스냅샷을 미리 보려면 `TWIIIINS_PREVIEW_SNAPSHOT`을 그 폴더의 경로로 지정하고 더미 모드를 실행합니다. 폴더에는 공개 API 데이터의 `fixtures.json`과 `/uploads/dummy/` 경로에 대응하는 `assets/`가 들어갑니다. 다운로드한 사진을 사용하려면 `VITE_ORIGINAL_PHOTO_PREVIEW=false`를 지정합니다.
+
 ## 로컬 MySQL에 실제 데이터 넣기
 
 1. 로컬 MySQL의 **빈 개발 스키마**를 대상으로 Spring Boot를 한 번 실행해 테이블을 생성합니다.

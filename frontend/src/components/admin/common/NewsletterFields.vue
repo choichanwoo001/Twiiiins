@@ -7,7 +7,11 @@
 
     <section class="field-section">
       <h3>제목과 본문</h3>
-      <p class="field-hint">한 언어로만 작성해도 게시·발송할 수 있어요. 다른 언어가 비어 있으면 작성한 원문을 사용합니다.</p>
+      <p class="field-hint">직접 작성하거나 완성된 PDF를 업로드해 등록할 수 있어요. 한 언어로만 등록해도 게시·발송할 수 있습니다.</p>
+      <div class="row" role="group" aria-label="등록 방식">
+        <button type="button" :aria-pressed="composeMode === 'editor'" @click="composeMode = 'editor'">직접 작성</button>
+        <button type="button" :aria-pressed="composeMode === 'pdf'" @click="composeMode = 'pdf'">PDF 업로드</button>
+      </div>
       <div class="row" role="group" aria-label="작성 언어">
         <button v-for="lang in ['en', 'de']" :key="lang" type="button" :aria-pressed="language === lang" @click="language = lang">
           {{ lang === 'en' ? 'English' : 'Deutsch' }}
@@ -15,8 +19,41 @@
       </div>
       <label v-if="language === 'en'">영어 제목<input v-model="form.title" maxlength="255"></label>
       <label v-else>독일어 제목<input v-model="form.titleDe" maxlength="255"></label>
-      <NewsletterEditor v-if="language === 'en'" key="en" v-model="form.bodyEn" :disabled="busy" />
-      <NewsletterEditor v-else key="de" v-model="form.bodyDe" :disabled="busy" />
+
+      <template v-if="composeMode === 'pdf'">
+        <div class="pdf-upload-box">
+          <p class="field-hint">이메일에 PDF가 직접 첨부되어 메일 앱에서 다운로드 없이 바로 미리보기·다운로드할 수 있습니다. (최대 18MB)</p>
+          <div v-if="currentPdfUrl" class="pdf-attached">
+            <div class="pdf-attached-info">
+              <span class="pdf-badge">PDF</span>
+              <span class="pdf-filename">{{ currentPdfFilename || 'newsletter.pdf' }}</span>
+            </div>
+            <div class="pdf-attached-actions">
+              <a :href="imageSource(currentPdfUrl)" target="_blank" rel="noopener noreferrer">새 탭에서 보기 ↗</a>
+              <button type="button" :disabled="busy" @click="clearPdf">PDF 제거</button>
+            </div>
+          </div>
+          <label class="pdf-file-label">
+            {{ language === 'en' ? '영어 PDF 파일' : '독일어 PDF 파일' }}
+            <input type="file" accept="application/pdf,.pdf" :disabled="busy || uploadingPdf" @change="emit('upload-pdf', { event: $event, language })">
+          </label>
+          <p v-if="uploadingPdf" class="field-hint" role="status">PDF 업로드 중… 완료되면 미리보기에 반영됩니다.</p>
+        </div>
+        <details class="optional-intro">
+          <summary>이메일 안내 문구 추가 <span class="optional">선택</span></summary>
+          <p class="field-hint">비워 두면 기본 PDF 안내 문구가 이메일에 들어갑니다.</p>
+          <NewsletterEditor v-if="language === 'en'" key="pdf-en" v-model="form.bodyEn" :disabled="busy" />
+          <NewsletterEditor v-else key="pdf-de" v-model="form.bodyDe" :disabled="busy" />
+        </details>
+      </template>
+
+      <template v-else>
+        <NewsletterEditor v-if="language === 'en'" key="en" v-model="form.bodyEn" :disabled="busy" />
+        <NewsletterEditor v-else key="de" v-model="form.bodyDe" :disabled="busy" />
+        <p v-if="form.pdfUrlEn || form.pdfUrlDe" class="field-hint pdf-attached-note">
+          첨부된 PDF가 함께 저장됩니다. PDF를 변경하거나 제거하려면 ‘PDF 업로드’ 방식을 선택하세요.
+        </p>
+      </template>
     </section>
 
     <section class="field-section">
@@ -47,13 +84,32 @@
   </div>
 </template>
 <script setup>
+import { computed, ref, watch } from 'vue'
 import NewsletterEditor from './NewsletterEditor.vue'
 import { toAbsoluteUrl } from '../../../utils/commonHelpers'
+import { hasNewsText } from '../../../utils/newsLanguage'
 const form = defineModel({ required: true })
 const language = defineModel('language', { default: 'en' })
-const props = defineProps({ busy: Boolean, uploading: Boolean, local: Boolean })
+const props = defineProps({ busy: Boolean, uploading: Boolean, uploadingPdf: Boolean, local: Boolean })
+const composeMode = ref('editor')
+const currentPdfUrl = computed(() => language.value === 'de' ? form.value.pdfUrlDe : form.value.pdfUrlEn)
+const currentPdfFilename = computed(() => language.value === 'de' ? form.value.pdfFilenameDe : form.value.pdfFilenameEn)
+watch(() => form.value.id, () => {
+  const hasPdf = !!(form.value.pdfUrlEn || form.value.pdfUrlDe)
+  const hasBody = hasNewsText(form.value.bodyEn) || hasNewsText(form.value.bodyDe)
+  composeMode.value = hasPdf && !hasBody ? 'pdf' : hasPdf ? 'pdf' : 'editor'
+}, { immediate: true })
+function clearPdf() {
+  if (language.value === 'de') {
+    form.value.pdfUrlDe = ''
+    form.value.pdfFilenameDe = ''
+  } else {
+    form.value.pdfUrlEn = ''
+    form.value.pdfFilenameEn = ''
+  }
+}
 function imageSource(url) { return props.local && import.meta.env.DEV && import.meta.env.VITE_DUMMY_DATA === 'true' ? url : toAbsoluteUrl(url) }
-const emit = defineEmits(['upload'])
+const emit = defineEmits(['upload', 'upload-pdf'])
 function moveImage(index, direction) {
   const next = index + direction
   ;[form.value.imageUrls[index], form.value.imageUrls[next]] = [form.value.imageUrls[next], form.value.imageUrls[index]]
@@ -77,5 +133,16 @@ button:disabled { opacity: .5; cursor: default; }
 .photos { display: flex; flex-wrap: wrap; gap: 1rem; }
 .photos img { width: 130px; height: 100px; object-fit: cover; }
 .photos button { font-size: .75rem; padding: .3rem; }
+.pdf-upload-box { padding: .9rem; border: 1px dashed var(--admin-line, #94a3b8); border-radius: .5rem; background: var(--admin-tint, #f8fafc); margin: .75rem 0; }
+.pdf-attached { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; padding: .65rem .75rem; background: var(--admin-surface, #fff); border: 1px solid var(--admin-line, #cbd9e4); border-radius: .4rem; margin-bottom: .75rem; }
+.pdf-attached-info { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.pdf-badge { display: inline-block; padding: .15rem .45rem; border-radius: .25rem; background: #943c31; color: #fff; font-size: .72rem; font-weight: 700; flex-shrink: 0; }
+.pdf-filename { font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+.pdf-attached-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.pdf-attached-actions a { color: var(--admin-accent, #245880); font-size: .875rem; font-weight: 600; }
+.pdf-file-label { margin-bottom: 0; }
+.pdf-attached-note { margin-top: .5rem; }
+.optional-intro { margin-top: .85rem; }
+.optional-intro summary { cursor: pointer; font-size: .9rem; font-weight: 600; margin-bottom: .5rem; }
 :focus-visible { outline:2px solid var(--admin-accent, #815d47);outline-offset:3px; }
 </style>

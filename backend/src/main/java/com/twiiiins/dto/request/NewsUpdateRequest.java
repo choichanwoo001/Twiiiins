@@ -37,6 +37,10 @@ public class NewsUpdateRequest {
     @Size(max = 255) private String titleDe;
     @Size(max = 100000) private String bodyEn;
     @Size(max = 100000) private String bodyDe;
+    @Size(max = 2048) private String pdfUrlEn;
+    @Size(max = 2048) private String pdfUrlDe;
+    @Size(max = 255) private String pdfFilenameEn;
+    @Size(max = 255) private String pdfFilenameDe;
     private Long version;
     @Size(max = 20) private java.util.List<@NotBlank @Size(max = 2048) String> videoUrls;
 

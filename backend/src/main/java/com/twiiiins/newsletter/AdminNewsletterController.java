@@ -24,14 +24,26 @@ public class AdminNewsletterController {
     private final NewsletterSettings settings;
     private final NewsletterQueue queue;
     private final FileUploadService uploads;
+    private final NewsletterPdfPreviewService pdfPreviews;
     private final SignupCounts signupCounts;
-    public record Send(@NotNull Long version, Boolean publishToNews, MailingService.Audience expectedAudience) {}
+    public record Send(@NotNull Long version, Boolean publishToNews, MailingService.Audience expectedAudience,
+                       @Pattern(regexp = "all|en|de") String audienceLanguage) {}
     public record Test(@Pattern(regexp = "en|de") @NotNull String language, @NotBlank @Email String email) {}
     @PostMapping("/newsletter/images") public ApiResponse<?> draftImages(@RequestParam("files") List<MultipartFile> files) {
         if (files.isEmpty() || files.size() > 50) throw new IllegalArgumentException("Choose 1 to 50 images.");
         List<String> urls = new ArrayList<>();
         for (MultipartFile file : files) urls.add(uploads.uploadImage(file).getUrl());
         return ApiResponse.success(urls);
+    }
+    @PostMapping("/newsletter/pdf") public ApiResponse<?> draftPdf(@RequestParam("file") MultipartFile file) {
+        FileUploadResponseDto uploaded = uploads.uploadNewsletterPdf(file);
+        List<String> previewUrls = pdfPreviews.previewUrlsFor(uploaded.getUrl());
+        return ApiResponse.success(Map.of(
+            "url", uploaded.getUrl(),
+            "filename", uploaded.getOriginalFilename(),
+            "size", uploaded.getFileSize(),
+            "previewUrls", previewUrls
+        ));
     }
     @GetMapping("/news") public ApiResponse<?> news(@RequestParam(required = false) @Pattern(regexp = "NEWS|NEWSLETTER") String source) { return ApiResponse.success(news.adminList(source)); }
     @GetMapping("/news/{id}") public ApiResponse<?> news(@PathVariable Long id) { return ApiResponse.success(news.newsletterGet(id)); }
@@ -48,17 +60,14 @@ public class AdminNewsletterController {
     }
     @PostMapping("/news/{id}/publish") public ApiResponse<?> publish(@PathVariable Long id) { return ApiResponse.success(news.publish(id)); }
     @PostMapping("/news/{id}/send") public ApiResponse<?> send(@PathVariable Long id, @Valid @RequestBody Send request) {
-        return ApiResponse.success(mailingService.send(id, request.version(), !Boolean.FALSE.equals(request.publishToNews()), request.expectedAudience()));
+        return ApiResponse.success(mailingService.send(id, request.version(), !Boolean.FALSE.equals(request.publishToNews()),
+            request.audienceLanguage(), request.expectedAudience()));
     }
     @GetMapping("/news/{id}/preview") public ApiResponse<?> preview(@PathVariable Long id, @RequestParam String language) { return ApiResponse.success(mailingService.preview(id, language)); }
     @PostMapping("/news/{id}/test") public ApiResponse<?> test(@PathVariable Long id, @Valid @RequestBody Test request) { mailingService.test(id, request.language(), request.email()); return ApiResponse.success("Test queued"); }
     // A separate DTO accepts incomplete drafts without relaxing create/publish validation.
     @PostMapping("/newsletter/preview") public ApiResponse<?> previewDraft(@Valid @RequestBody NewsPreviewRequest request) {
-        SubscriptionService.language(request.getLanguage());
-        com.twiiiins.entity.News item = request.toNews();
-        String html = content.render(item, request.getLanguage(), settings.getPublicUrl());
-        return ApiResponse.success(Map.of("title", content.title(item, request.getLanguage()),
-            "html", content.complete(html, request.getLanguage(), settings, null, null, true)));
+        return ApiResponse.success(content.preview(request.toNews(), request.getLanguage(), settings).asPreview());
     }
     @GetMapping("/newsletter/settings") public ApiResponse<?> settings() {
         NewsletterQueue.Status queueStatus = queue.status();
@@ -70,8 +79,9 @@ public class AdminNewsletterController {
             entry("signupCounts", signupCounts.snapshot()), entry("dailyUsage", queueStatus.dailyUsage()),
             entry("signupVerification", !settings.turnstileEnabled() ? "DISABLED" : settings.turnstileConfigured() ? "ENABLED" : "INCOMPLETE")));
     }
-    @GetMapping("/newsletter/audience") public ApiResponse<?> audience() {
-        return ApiResponse.success(mailingService.audience());
+    @GetMapping("/newsletter/audience") public ApiResponse<?> audience(@RequestParam(required = false) Long newsId,
+            @RequestParam(required = false) @Pattern(regexp = "all|en|de") String audienceLanguage) {
+        return ApiResponse.success(mailingService.audience(newsId, audienceLanguage));
     }
     @PostMapping("/newsletter/resume") public ApiResponse<?> resume() { queue.resume(); return ApiResponse.success("Resumed"); }
     public record SubscriberView(Long id, String email, String language, String status, java.time.Instant createdAt, String restoreStatus) {

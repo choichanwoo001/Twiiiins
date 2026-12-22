@@ -42,4 +42,6 @@ public class ConcertUpdateRequest {
     private String collaborationInfo;
 
     private Boolean isPast;
+
+    private Long version;
 }

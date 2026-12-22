@@ -13,4 +13,5 @@ public class ContactDto {
     private String role;
     private String email;
     private Integer displayOrder;
+    private Long version;
 }

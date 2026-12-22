@@ -47,6 +47,10 @@ public class News {
     private String titleDe;
     @Lob @Column(columnDefinition = "LONGTEXT") private String bodyEn;
     @Lob @Column(columnDefinition = "LONGTEXT") private String bodyDe;
+    @Column(length = 2048) private String pdfUrlEn;
+    @Column(length = 2048) private String pdfUrlDe;
+    @Column(length = 255) private String pdfFilenameEn;
+    @Column(length = 255) private String pdfFilenameDe;
     @Column(nullable = false, length = 20, columnDefinition = "varchar(20) default 'PUBLISHED'")
     private String status = "DRAFT";
     private boolean archived;

@@ -1,11 +1,20 @@
 import { createReadStream, readFileSync, statSync } from 'node:fs'
-import { resolve, basename } from 'node:path'
+import { resolve, basename, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const directory = fileURLToPath(new URL('.', import.meta.url))
+const defaultDirectory = fileURLToPath(new URL('.', import.meta.url))
+const assetTypes = {
+  '.avif': 'image/avif',
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+}
 
 // Development-only, read-only API. Never forwards fixture requests to production.
-export function localDataPlugin({ originalPhotoPreview = false } = {}) {
+export function localDataPlugin({ originalPhotoPreview = false, directory = defaultDirectory } = {}) {
   const data = JSON.parse(readFileSync(resolve(directory, 'fixtures.json'), 'utf8'))
   // For photo-layout review, show actual public images instead of cropped stand-ins.
   const reference = originalPhotoPreview ? JSON.parse(readFileSync(resolve(directory, 'reference.json'), 'utf8')) : null
@@ -55,13 +64,14 @@ export function localDataPlugin({ originalPhotoPreview = false } = {}) {
         }
         if (isAsset) {
           const name = path.slice('/uploads/dummy/'.length)
-          if (!name || name !== basename(name) || !/^[a-f0-9-]+\.(jpg|pdf)$/.test(name)) {
+          const contentType = assetTypes[extname(name)]
+          if (!contentType || name !== basename(name) || !/^[a-f0-9-]+\.[a-z]+$/.test(name)) {
             return json(404, { success: false })
           }
           const file = resolve(directory, 'assets', name)
           try {
             const stat = statSync(file)
-            response.setHeader('Content-Type', name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
+            response.setHeader('Content-Type', contentType)
             response.setHeader('Content-Length', stat.size)
             if (request.method === 'HEAD') return response.end()
             const stream = createReadStream(file)

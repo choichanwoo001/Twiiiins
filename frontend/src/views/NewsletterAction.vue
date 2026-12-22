@@ -4,7 +4,7 @@
     <p>{{ instruction }}</p>
     <button v-if="!complete" class="website-button" :disabled="busy || !token" @click="submit">{{ busy ? '…' : title }}</button>
     <p role="status" aria-live="polite">{{ message }}</p>
-    <router-link to="/contact">{{ language === 'de' ? 'Zurück zum Kontakt' : 'Back to Contact' }}</router-link>
+    <router-link to="/news">{{ language === 'de' ? 'Zurück zu den Neuigkeiten' : 'Back to News' }}</router-link>
   </main>
 </template>
 <script setup>

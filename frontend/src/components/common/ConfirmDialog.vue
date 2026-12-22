@@ -18,7 +18,7 @@
 </template>
 
 <script setup>
-import { BaseButton } from './'
+import BaseButton from './BaseButton.vue'
 
 const props = defineProps({
   isVisible: {
