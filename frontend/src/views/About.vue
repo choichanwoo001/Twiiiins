@@ -2,7 +2,7 @@
   <div class="about">
     <!-- 왼쪽: 타이틀 영역 -->
     <div class="about-title-section">
-      <h1>{{ t('ABOUT') }}</h1>
+      <h1 class="website-page-title">{{ t('ABOUT') }}</h1>
     </div>
 
     <!-- 오른쪽: 콘텐츠 영역 -->
@@ -74,9 +74,10 @@ const content = computed(() => translations[language.value])
   padding-right: 4rem;
   scrollbar-gutter: stable;
   box-sizing: border-box;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2.2fr);
   gap: 4rem;
-  align-items: flex-start;
+  align-items: start;
 }
 
 /* 왼쪽: 타이틀 영역 */
@@ -87,21 +88,17 @@ const content = computed(() => translations[language.value])
 }
 
 .about-title-section h1 {
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 400;
-  letter-spacing: 0.12em;
   color: #8B4513;
-  text-transform: uppercase;
-  line-height: 1;
-  margin: 0;
   text-align: left;
 }
 
 /* 오른쪽: 콘텐츠 영역 */
 .about-content-section {
-  flex: 1;
+  width: 100%;
+  max-width: 62.5rem;
   min-width: 0;
-  padding-top: 2rem;
+  justify-self: end;
+  padding-top: calc(2rem + var(--website-page-copy-inset));
   display: flex;
   flex-direction: column;
   gap: 4rem;
@@ -167,6 +164,7 @@ const content = computed(() => translations[language.value])
 /* 반응형 디자인 */
 @media (max-width: 768px) {
   .about {
+    display: flex;
     flex-direction: column;
     gap: 2rem;
     padding-top: 4rem;

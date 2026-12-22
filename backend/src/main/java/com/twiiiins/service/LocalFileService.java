@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -72,6 +74,48 @@ public class LocalFileService implements FileStorageService {
         } catch (IOException e) {
             log.error("로컬 바이트 업로드 중 오류 발생: {}", e.getMessage(), e);
             throw new FileUploadException("로컬 파일 업로드에 실패했습니다.", e);
+        }
+    }
+
+    @Override
+    public Optional<Path> resolveStoredPath(String url) {
+        if (!StringUtils.hasText(url)) {
+            return Optional.empty();
+        }
+        String normalizedBase = trimTrailingSlash(baseUrl) + "/";
+        if (!url.startsWith(normalizedBase)) {
+            return Optional.empty();
+        }
+        String relative = url.substring(normalizedBase.length());
+        if (!StringUtils.hasText(relative) || relative.contains("\\") || relative.contains("..")) {
+            return Optional.empty();
+        }
+        Path basePath = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path resolved = basePath.resolve(relative).normalize();
+        if (!resolved.startsWith(basePath) || !Files.isRegularFile(resolved)) {
+            return Optional.empty();
+        }
+        return Optional.of(resolved);
+    }
+
+    @Override
+    public List<String> listStoredUrls(String folder) {
+        try {
+            Path targetDirectory = resolveTargetDirectory(folder);
+            if (!Files.isDirectory(targetDirectory)) {
+                return List.of();
+            }
+            try (var stream = Files.list(targetDirectory)) {
+                return stream
+                        .filter(Files::isRegularFile)
+                        .map(path -> path.getFileName().toString())
+                        .sorted()
+                        .map(name -> buildFileUrl(folder, name))
+                        .toList();
+            }
+        } catch (IOException e) {
+            log.warn("저장소 폴더 조회 실패 ({}): {}", folder, e.getMessage());
+            return List.of();
         }
     }
 

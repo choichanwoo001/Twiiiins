@@ -37,6 +37,11 @@ if __name__ == '__main__':
         "CREATE USER IF NOT EXISTS 'twiiiins_local'@'localhost' IDENTIFIED BY 'twiiiins-local-dev'; "
         "GRANT ALL PRIVILEGES ON twiiiins_local.* TO 'twiiiins_local'@'localhost';")
     if options.bootstrap_only:
+        legacy_mailing_scope = sql("""SELECT index_name FROM information_schema.statistics
+            WHERE table_schema = DATABASE() AND table_name = 'newsletter_mailings' AND non_unique = 0
+            GROUP BY index_name HAVING COUNT(*) = 1 AND MAX(column_name) = 'news_id';""", database=True).stdout.strip()
+        if legacy_mailing_scope:
+            sql((ROOT / 'scripts/migrate-newsletter.sql').read_text(encoding='utf-8'), database=True)
         print('Local database ready: 127.0.0.1:3307/twiiiins_local')
     else:
         seed = (ROOT / 'scripts/local-seed.sql').read_text(encoding='utf-8')

@@ -22,4 +22,6 @@ public class VideoUpdateRequest {
 
     @PositiveOrZero
     private Integer displayOrder;
+
+    private Long version;
 }

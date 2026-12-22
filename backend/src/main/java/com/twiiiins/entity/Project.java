@@ -57,6 +57,9 @@ public class Project {
     
     @Column(name = "display_order")
     private Integer displayOrder;
+
+    @Version
+    private Long version;
     
     @ElementCollection
     @CollectionTable(name = "project_images", joinColumns = @JoinColumn(name = "project_id"))

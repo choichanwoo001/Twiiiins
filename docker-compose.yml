@@ -38,6 +38,10 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS}
       - PORT=8080
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GOOGLE_CALENDAR_CLIENT_ID=${GOOGLE_CALENDAR_CLIENT_ID:-}
+      - GOOGLE_CALENDAR_CLIENT_SECRET=${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      - GOOGLE_CALENDAR_KEY=${GOOGLE_CALENDAR_KEY:-}
+      - GOOGLE_CALENDAR_ORIGIN=${GOOGLE_CALENDAR_ORIGIN:-https://twiiiins.com}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       - TRANSLATION_ENABLED=${TRANSLATION_ENABLED:-false}
       - TRANSLATION_TIMEOUT_SECONDS=${TRANSLATION_TIMEOUT_SECONDS:-30}
@@ -64,8 +68,10 @@ services:
       - FILE_UPLOAD_DIR=${FILE_UPLOAD_DIR}
       - FILE_BASE_URL=${FILE_BASE_URL:-/uploads}
       - UPLOAD_MAX_SIZE=${UPLOAD_MAX_SIZE}
+      - APP_BOOKING_BACKUP_DIR=/app/private_backups
     volumes:
       - ./uploads:/app/uploads
+      - ./private_backups:/app/private_backups
     depends_on:
       - db
     networks:

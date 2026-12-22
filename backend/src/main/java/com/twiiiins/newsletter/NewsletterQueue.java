@@ -44,6 +44,37 @@ class NewsletterQueue implements ApplicationRunner {
 
     // Prepare the envelope while the claim is locked. Only a successful preparation consumes an attempt.
     <T> T claim(BiFunction<Delivery, Subscriber, T> prepareEnvelope) {
+        try {
+            return prepareAndClaim(prepareEnvelope);
+        } catch (PreparationFailure failure) {
+            // A failed repository read may have marked the claim transaction rollback-only.
+            transactions.executeWithoutResult(tx -> {
+                gates.lock();
+                deliveries.findById(failure.id).filter(d -> "WAITING".equals(d.getStatus())
+                        && !d.getNextAttempt().isAfter(clock.instant())).ifPresent(d -> {
+                    d.setErrorCode("MAIL_PREPARATION");
+                    d.setPreparationFailures(d.getPreparationFailures() + 1);
+                    if (d.getPreparationFailures() <= 3) defer(d, d.getPreparationFailures());
+                    else {
+                        d.setStatus("FAILED");
+                        d.setFinishedAt(clock.instant());
+                    }
+                });
+            });
+            return null;
+        }
+    }
+
+    private static class PreparationFailure extends RuntimeException {
+        final Long id;
+        PreparationFailure(Long id) { this.id = id; }
+    }
+
+    private void defer(Delivery delivery, int failures) {
+        delivery.setNextAttempt(clock.instant().plusSeconds(60L * (long) Math.pow(5, failures - 1)));
+    }
+
+    private <T> T prepareAndClaim(BiFunction<Delivery, Subscriber, T> prepareEnvelope) {
         return transactions.execute(tx -> {
             if (!settings.ready() || gates.lock().isPaused()) return null;
             Instant now = clock.instant();
@@ -59,7 +90,14 @@ class NewsletterQueue implements ApplicationRunner {
                 return null;
             }
 
-            T envelope = Objects.requireNonNull(prepareEnvelope.apply(delivery, recipient.subscriber()));
+            T envelope;
+            try {
+                envelope = Objects.requireNonNull(prepareEnvelope.apply(delivery, recipient.subscriber()));
+            } catch (RuntimeException failure) {
+                throw new PreparationFailure(delivery.getId());
+            }
+            delivery.setPreparationFailures(0);
+            delivery.setErrorCode(null);
             delivery.setStatus("SENDING");
             delivery.setAttemptedAt(now);
             delivery.setAttempts(delivery.getAttempts() + 1);
@@ -82,8 +120,7 @@ class NewsletterQueue implements ApplicationRunner {
                 delivery.setStatus("WAITING");
             } else if (outcome == Outcome.TRANSIENT && delivery.getAttempts() <= 3) {
                 delivery.setStatus("WAITING");
-                long delay = 60L * (long) Math.pow(5, delivery.getAttempts() - 1);
-                delivery.setNextAttempt(clock.instant().plusSeconds(delay));
+                defer(delivery, delivery.getAttempts());
             } else {
                 delivery.setStatus(outcome == Outcome.TRANSIENT ? "FAILED" : outcome.name());
                 delivery.setFinishedAt(clock.instant());
@@ -100,6 +137,7 @@ class NewsletterQueue implements ApplicationRunner {
             }
             delivery.setStatus("WAITING");
             delivery.setAttempts(0);
+            delivery.setPreparationFailures(0);
             delivery.setErrorCode(null);
             delivery.setNextAttempt(clock.instant());
             delivery.setFinishedAt(null);

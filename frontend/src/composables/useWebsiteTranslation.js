@@ -1,14 +1,14 @@
 import { computed } from 'vue'
 import { websiteLanguage } from './useWebsitePreferences'
 import contentTranslations from '../translations/content.json'
-import { newsContentLanguage } from '../utils/newsLanguage'
+import { newsContentLanguage, newsPdfForLanguage } from '../utils/newsLanguage'
 
 const german = {
   ABOUT: 'ÜBER UNS', PROJECTS: 'PROJEKTE', CONCERTS: 'KONZERTE', CONCERT: 'KONZERTE',
   MEDIA: 'MEDIEN', SHOP: 'SHOP', CONTACT: 'KONTAKT', MUSIC: 'MUSIK', VIDEOS: 'VIDEOS',
   PHOTOS: 'FOTOS', NEWS: 'NEUIGKEITEN', EQUIPMENT: 'AUSRÜSTUNG', REVIEWS: 'REZENSIONEN',
   'Open menu': 'Menü öffnen', 'Close menu': 'Menü schließen', 'Scroll to top': 'Nach oben scrollen',
-  'Upcoming Events': 'Kommende Veranstaltungen', 'Past Events': 'Vergangene Veranstaltungen',
+  'Introduction': 'Einführung', 'Upcoming Events': 'Kommende Veranstaltungen', 'Past Events': 'Vergangene Veranstaltungen',
   'UPCOMING EVENTS': 'KOMMENDE VERANSTALTUNGEN', 'No upcoming events.': 'Keine kommenden Veranstaltungen.',
   'No projects found.': 'Keine Projekte gefunden.', 'Image not found': 'Bild nicht gefunden',
   'Project image': 'Projektbild', Image: 'Bild',
@@ -21,6 +21,9 @@ const german = {
   'YouTube video player': 'YouTube-Videoplayer', 'Photo from': 'Foto aus', Download: 'Downloads',
   'No news yet.': 'Noch keine Neuigkeiten.', 'News could not be loaded.': 'Die Neuigkeiten konnten nicht geladen werden.',
   'Watch video': 'Video ansehen',
+  'Open PDF': 'PDF öffnen',
+  'Download PDF': 'PDF herunterladen',
+  'Newsletter PDF preview': 'Newsletter-PDF-Vorschau',
   'FOR COLLABORATIONS, PERFORMANCE INQUIRIES, OR PORTFOLIO REQUESTS,': 'FÜR KOOPERATIONEN, KONZERTANFRAGEN ODER PORTFOLIO-ANFRAGEN',
   'PLEASE CONTACT US HERE. WE LOOK FORWARD TO CONNECTING WITH YOU!': 'KONTAKTIEREN SIE UNS BITTE HIER. WIR FREUEN UNS AUF IHRE NACHRICHT!',
   'Preview · sample contacts and downloads. Download links are inactive.': 'Vorschau · Beispielkontakte und Downloads. Download-Links sind deaktiviert.',
@@ -57,4 +60,7 @@ export function newsBody(news) {
   if (saved?.state === 'COMPLETED') return saved[websiteLanguage.value]
   if (newsContentLanguage(news, websiteLanguage.value) === 'de' && news.bodyDe?.trim()) return news.bodyDe
   return translateContent('news', 'body', news.bodyEn || news.bodyDe || '')
+}
+export function newsPdf(news) {
+  return newsPdfForLanguage(news, websiteLanguage.value)
 }

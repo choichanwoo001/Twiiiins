@@ -66,10 +66,14 @@ public class ProjectService {
     public ProjectDto updateProject(@NonNull Long id, @NonNull ProjectUpdateRequest request) {
         final Project project = projectRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found with id: " + id));
+        if (request.getVersion() != null && !Objects.equals(request.getVersion(), project.getVersion())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Project changed. Reload before saving.");
+        }
         
         projectMapper.updateEntityFromUpdateRequest(request, project);
 
-        final Project savedProject = translations.capture(projectRepository.save(project));
+        final Project savedProject = translations.capture(projectRepository.saveAndFlush(project));
         return projectMapper.toDto(savedProject);
     }
 

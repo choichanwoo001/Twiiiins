@@ -16,10 +16,12 @@ public interface EquipmentMapper {
     EquipmentDto toDto(Equipment entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Equipment toEntity(EquipmentCreateRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "version", ignore = true)
     void updateEntityFromUpdateRequest(EquipmentUpdateRequest request, @MappingTarget Equipment entity);
 }
 

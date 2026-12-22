@@ -15,6 +15,9 @@
       </button>
     </nav>
     <div class="sidebar-footer">
+      <router-link to="/team/booking/overview" class="booking-switch-button">
+        Booking HQ →
+      </router-link>
       <button class="logout-button" @click="handleLogout">
         로그아웃
       </button>
@@ -151,6 +154,28 @@ const handleLogout = () => {
 .sidebar-footer {
   margin-top: auto;
   padding: 1.5rem 1rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.booking-switch-button {
+  display: block;
+  width: 100%;
+  padding: 0.7rem;
+  background: #943c32;
+  color: #ffffff;
+  border: 1px solid #943c32;
+  border-radius: 4px;
+  text-align: center;
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+
+.booking-switch-button:hover {
+  background: #783027;
 }
 
 .logout-button {

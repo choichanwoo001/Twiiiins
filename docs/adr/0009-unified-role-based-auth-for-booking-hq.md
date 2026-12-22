@@ -1,0 +1,3 @@
+# 0009. 부킹 HQ는 기존 `users`·`AdminSession` 인증 체계를 3단계 역할 기반으로 확장해 통합한다
+
+부킹 HQ를 별도 Node 서버나 분리된 인증 테이블로 운영하면 `dowon`·`linus`가 공개 웹사이트 CMS(`/admin`)와 부킹 HQ(`/team/booking`)를 오갈 때마다 별도 계정·세션을 관리해야 하고 배포·백업 경로도 이원화된다. 따라서 기존 `users` 테이블에 역할(`SUPER_ADMIN`·`ADMIN`·`BOOKING`)과 활성 상태를 추가해 `/login`과 `AdminSession` 체계를 단일 통합하되, `SecurityConfig`에서 `/api/booking/**`를 공개 `GET /api/**` 규칙보다 앞에 명시적으로 보호하고 `AdminTokenFilter`가 매 요청마다 `User`의 현재 역할·활성 상태를 조회해 권한을 부여하기로 결정했다. `BOOKING`(`shaggy`)은 가용 달력·부킹 공연·투어 구간 외의 위시리스트·연락처·공연장·전체 백업·공개 CMS를 서버 레벨에서 전면 차단하고, 로그인 유지(30일, 기본 8시간)와 `SUPER_ADMIN`(`chanwoo`) 전용 대리 전환(Impersonation, 실제 행위자·대상 감사 기록 포함)을 같은 세션 체계 안에서 제공한다.

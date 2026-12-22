@@ -1,6 +1,8 @@
 name: Newsletter operational check
 
 on:
+  schedule:
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -8,7 +10,7 @@ on:
         required: true
         default: preflight
         type: choice
-        options: [preflight, diagnose, verify-publication, verify-single-language, verify-translation, diagnose-translation, verify]
+        options: [monitor, preflight, diagnose, verify-publication, verify-single-language, verify-translation, diagnose-translation, verify]
 
 permissions:
   contents: read
@@ -28,7 +30,7 @@ jobs:
           SSH_HOST: ${{ secrets.EC2_HOST }}
           SSH_USER: ${{ secrets.EC2_USER }}
           SSH_KEY: ${{ secrets.EC2_PRIVATE_KEY }}
-          OPERATION: ${{ inputs.operation }}
+          OPERATION: ${{ github.event_name == 'schedule' && 'monitor' || inputs.operation }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -36,6 +38,11 @@ jobs:
           chmod 600 ~/.ssh/newsletter_key
           trap 'rm -f ~/.ssh/newsletter_key' EXIT
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          if [ "$OPERATION" = "monitor" ]; then
+            ssh -i ~/.ssh/newsletter_key "$SSH_USER@$SSH_HOST" \
+              'cd ~/twiiiins/Twiiiins && flock -s -w 420 .deploy.lock python3 - monitor' < scripts/newsletter-operational-check.py
+            exit 0
+          fi
           scp -i ~/.ssh/newsletter_key scripts/newsletter-operational-check.py "$SSH_USER@$SSH_HOST:~/twiiiins/Twiiiins/scripts/"
           scp -i ~/.ssh/newsletter_key scripts/translation_operational_check.py "$SSH_USER@$SSH_HOST:~/twiiiins/Twiiiins/scripts/"
           if [ "$OPERATION" = "diagnose-translation" ]; then
