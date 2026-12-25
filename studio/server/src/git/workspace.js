@@ -109,6 +109,19 @@ export class Workspace {
     }
   }
 
+  // Only adopt a commit made by this job, with exactly the files validated before the crash.
+  committed(pending) {
+    const sha = this.clean();
+    if (!pending.ready || this.git('show','-s','--format=%P',sha).trim() !== pending.sha ||
+        this.git('show','-s','--format=%s',sha).trim() !== pending.ready.label) dirty();
+    const files = new Set(this.filesBetween(pending.sha,sha));
+    if (files.size !== pending.entries.length) dirty();
+    for (const {file,after} of pending.entries) {
+      if (!files.has(file) || digest(this.read(file)) !== after) dirty();
+    }
+    return sha;
+  }
+
   rollback(pending) {
     if (!pending) return;
     if (this.head() !== pending.sha || this.git('diff','--cached','--name-only')) dirty();

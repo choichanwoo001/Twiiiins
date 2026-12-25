@@ -13,6 +13,13 @@ function slot(root) {
   return fs.existsSync(current(root)) && fs.readFileSync(current(root), 'utf8') === 'b' ? 'b' : 'a';
 }
 
+export function activatePreview(root, next) {
+  if (!['a','b'].includes(next) || !fs.existsSync(path.join(dist(root),next,'index.html')))
+    throw Error('Missing validated preview');
+  fs.writeFileSync(current(root) + '.tmp', next);
+  fs.renameSync(current(root) + '.tmp', current(root));
+}
+
 // Build into the inactive slot. A failed/cancelled turn never replaces a working preview.
 export async function buildPreview(root, { signal, before = false } = {}) {
   const next = before ? 'before' : slot(root) === 'a' ? 'b' : 'a';
@@ -29,10 +36,7 @@ export async function buildPreview(root, { signal, before = false } = {}) {
     fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace('<head>', '<head><base href="/__before/">'));
     return;
   }
-  const activate = () => {
-    fs.writeFileSync(current(root) + '.tmp', next);
-    fs.renameSync(current(root) + '.tmp', current(root));
-  };
+  const activate = () => activatePreview(root, next);
   activate.slot = next;
   return activate;
 }

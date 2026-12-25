@@ -2,6 +2,8 @@
 
 관리자 화면과 미리보기는 집 서버에서 실행합니다. 두 전용 호스트의 HTTPS 요청만 Cloudflare Tunnel을 통해 Windows의 `127.0.0.1:4170`으로 전달합니다. 운영 OCI, 공유기 포트, 메인 사이트의 DNS와 인증서는 변경하지 않습니다. 로그인은 Studio 관리자 계정을 사용합니다.
 
+아래 명령의 RemoteSigned는 해당 PowerShell 프로세스에만 적용됩니다. 조직 정책으로 실행이 차단되면 관리자에게 확인하세요.
+
 ## 1. Windows에서 설치 준비
 
 전용 일반 Windows 사용자 프로필에 Git for Windows와 Node.js 24 LTS를 설치합니다. 이 계정으로만 접근 가능한 새 폴더에서 실행합니다. 코드 검토 중에는 PR 브랜치로 설치 준비까지만 진행할 수 있습니다.
@@ -9,7 +11,7 @@
 ~~~powershell
 git clone --branch codex/studio-home-admin https://github.com/choichanwoo001/Twiiiins.git Twiiiins-Studio
 Set-Location Twiiiins-Studio
-powershell -NoProfile -File .\studio\setup-admin.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\studio\setup-admin.ps1
 ~~~
 
 설치 프로그램은 의존성과 Chromium 설치, 웹·미리보기 빌드, 관리자 한 명 등록, 설정 검사를 수행합니다. 비밀번호 입력은 표시되지 않습니다. 비밀번호 관리자에서 생성한 16자 이상 비밀번호를 사용하세요. 저장되는 것은 무작위 salt와 scrypt 해시입니다. 재실행 시 계정을 유지합니다. 설치만으로 외부 연결, AI, GitHub 푸시, 자동 시작이 켜지지 않습니다.
@@ -24,7 +26,7 @@ powershell -NoProfile -File .\studio\setup-admin.ps1
 git fetch origin
 git switch main
 git merge --ff-only origin/main
-powershell -NoProfile -File .\studio\setup-admin.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\studio\setup-admin.ps1
 node studio/server/src/git/workspace.js
 ~~~
 
@@ -56,11 +58,11 @@ codex login status
 ## 4. Windows 시작과 점검
 
 ~~~powershell
-powershell -NoProfile -File .\studio\manage-access.ps1 Check
-powershell -NoProfile -File .\studio\manage-access.ps1 Run
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\studio\manage-access.ps1 Check
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\studio\manage-access.ps1 Run
 ~~~
 
-다른 터미널에서 `Status`로 내부 상태를 확인합니다. 외부 브라우저에서 관리자 로그인, 미리보기, 채팅, 로그아웃을 확인합니다. 수동 실행을 종료하고 자동 시작이 필요하면 [작업 관리](README.md#Windows-작업-관리)의 Install과 Start를 사용합니다. 예약 작업 실행 계정은 설치·인증한 사용자와 같아야 합니다. 재부팅 후 외부 접속과 터널 재연결도 확인합니다.
+전용 일반 계정의 다른 터미널에서 `Status`로 내부 상태를 확인합니다. 외부 브라우저에서 관리자 로그인, 미리보기, 채팅, 로그아웃을 확인합니다. 수동 실행을 종료하고 자동 시작이 필요하면 [작업 관리](README.md#Windows-작업-관리)의 Install과 Start를 사용합니다. Check는 전용 일반 계정에서 실행합니다. Install은 관리자 PowerShell에서 검토한 스크립트로 실행하고, 자격 증명 창에서 폴더를 소유한 전용 계정을 컴퓨터이름\사용자이름 형식으로 입력합니다. 등록 시에는 개인 파일을 읽지 않으며 기동 시 전용 계정으로 다시 검사합니다. 재부팅 후 외부 접속과 터널 재연결도 확인합니다.
 
 ## 5. GitHub 검토 요청
 
@@ -68,4 +70,4 @@ powershell -NoProfile -File .\studio\manage-access.ps1 Run
 
 활성화 후 미리보기에서 공개 PR을 명시적으로 승인하면 서버가 최종 파일만 단일 커밋으로 만들고 aistudio에 전송합니다. 검토 브랜치는 main 기준이며 develop은 개발자용으로 보존합니다. 채팅·체크포인트 이력은 보내지 않습니다. GitHub에서 검토 후 병합해야 기존 운영 배포가 시작됩니다. Studio에서 **검토 및 배포 상태 확인**을 누르면 해당 병합 커밋의 배포 워크플로 성공 여부를 확인합니다. 배포 실패는 개발자가 대응하고 동일한 커밋의 재실행 결과를 확인합니다.
 
-브랜치 삭제 없이 다음 작업으로 이어가려면 GitHub의 일반 merge commit을 사용합니다. squash 병합이나 미병합 종료 후에는 개발자가 해당 PR의 원격 aistudio 브랜치에 다른 변경이 없는지 확인하고 GitHub에서 정리합니다. Studio는 강제 푸시하지 않습니다. 닫힌 PR은 상태 확인 후 취소하여 원래 파일로 복구합니다. 운영 버전이 달라졌거나 검토 요청의 커밋이 바뀌면 자동 진행을 중지합니다.
+브랜치 삭제 없이 다음 작업으로 이어가려면 GitHub의 일반 merge commit을 사용합니다. squash 병합이나 미병합 종료 후에는 개발자가 해당 PR의 원격 aistudio 브랜치에 다른 변경이 없는지 확인하고 GitHub에서 정리합니다. Studio는 강제 푸시하지 않습니다. 닫힌 PR은 상태 확인 후 취소하여 원래 파일로 복구합니다. PR 번호를 받기 전 실패하면 원격에 미반영 변경과 해당 PR이 없는지 확인한 후 취소할 수 있습니다. 전송 여부가 불확실하면 동일 승인본으로 재시도하고, 이미 전송한 브랜치는 개발자가 검토합니다. 운영 버전이 달라졌거나 검토 요청의 커밋이 바뀌면 자동 진행을 중지합니다.

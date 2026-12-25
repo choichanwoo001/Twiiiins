@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Publisher } from '../git/publish.js';
 import { Workspace, digest } from '../git/workspace.js';
 import { StudioAIError } from '../codex.js';
-import { buildPreview } from '../preview.js';
+import { buildPreview, activatePreview } from '../preview.js';
 import { verify } from '../validation/verify.js';
 import { route, sources, guidance, plan, beforeWrite, review } from './policy.js';
 
@@ -65,7 +65,7 @@ export class JobManager {
     }).catch(err=>{
       let problem = errorText(err);
       if (controller.signal.aborted) problem = controller.signal.reason==='timeout' ? '시간 한도에 도달했습니다.' : '작업을 중단했습니다.';
-      try { this.recover(job); } catch (recovery) { problem = errorText(recovery); }
+      try { if (this.recover(job)) return; } catch (recovery) { problem = errorText(recovery); }
       this.update(job,{status:'PAUSED',problem},problem);
     }).finally(()=>{
       clearTimeout(timeout);
@@ -76,6 +76,12 @@ export class JobManager {
 
   recover(job) {
     if (!job.pending) return;
+    if (this.repo.head() !== job.pending.sha) {
+      const sha = this.repo.committed(job.pending);
+      const {slot} = job.pending.ready;
+      this.finishSave(job,sha,()=>activatePreview(this.repo.root,slot));
+      return true;
+    }
     this.repo.rollback(job.pending);
     this.update(job,{pending:null},'마지막 검증 버전으로 복구');
   }
@@ -166,7 +172,7 @@ export class JobManager {
           await this.save(job,changes,job.plan.summary,signal,{verdict,reply:gen.replyText,plan:job.plan,routing:job.routing});
           return;
         } catch (err) {
-          this.recover(job);
+          if (this.recover(job)) return;
           if (signal.aborted || err.status!==422 || job.attempt>job.routing.retries) throw err;
           failure = 'The previous changes were rolled back. '+errorText(err);
           this.update(job,{},errorText(err));
@@ -183,15 +189,25 @@ export class JobManager {
     const inspected = {...job,plan:context.plan || {checks:[]},routing:context.routing || job.routing};
     const {activate,checks} = await this.validate(this.repo.root,inspected,signal,detail=>this.update(job,{},detail));
     signal.throwIfAborted();
-    const sha = this.repo.commit(pending,(job.operation==='execute'?'feat: ':'revert: ')+'Studio '+job.id+' 버전 '+job.checkpoints.length);
+    // Save validation evidence first. Git and the job database cannot share a transaction.
+    const label = (job.operation==='execute'?'feat: ':'revert: ')+'Studio '+job.id+' 버전 '+job.checkpoints.length;
+    const {plan,routing,verdict,reply} = context;
+    const ready = {label,slot:activate.slot,title,checks,cancel,context:{plan,routing,verdict,reply}};
+    this.update(job,{pending:{...pending,ready}});
+    const sha = this.repo.commit(pending,label);
+    this.finishSave(job,sha,activate);
+  }
+
+  finishSave(job,sha,activate) {
+    const {title,checks,context,cancel} = job.pending.ready;
     const files = this.repo.filesBetween(job.checkpoints[0].sha,sha);
     const cp = {sha,title,at:now(),files,plan:context.plan,routing:context.routing,verdict:context.verdict};
     const validation = {sha,at:now(),checks:[...(context.verdict?['코드 검토와 완료 조건 확인']:[]),...checks]};
-    this.update(job,{pending:null,changedFiles:files,checkpoints:[...job.checkpoints,cp],validations:[...job.validations,validation],
-      plan:context.plan || null,planApproval:null,attempt:0});
     activate();
-    job.messages.push(message('ai',context.reply || title));
-    this.update(job,{status:cancel?'CANCELLED':'PREVIEW_READY'},cancel?'시작 버전 복구 완료':'검증한 화면 준비 완료');
+    this.update(job,{pending:null,changedFiles:files,checkpoints:[...job.checkpoints,cp],validations:[...job.validations,validation],
+      plan:context.plan || null,planApproval:null,attempt:0,problem:null,
+      messages:[...job.messages,message('ai',context.reply || title)],status:cancel?'CANCELLED':'PREVIEW_READY'},
+      cancel?'시작 버전 복구 완료':'검증한 화면 준비 완료');
   }
 
   restore(job,index,cancel=false) {
@@ -214,9 +230,10 @@ export class JobManager {
     if (job.release) {
       if (action==='release_status' && job.release.number) return this.release(job);
       if (action==='retry_pr' && !job.release.number && job.release.sha===body.sha) return this.release(job);
-      if (action==='cancel' && job.release.stage==='CLOSED') {
-        const result=this.publisher?.status(job.release);
-        if (result?.stage!=='CLOSED') conflict('검토 요청이 종료되었는지 확인해 주세요.');
+      if (action==='cancel' && (!job.release.number || job.release.stage==='CLOSED')) {
+        const safe = job.release.number ? this.publisher?.status(job.release)?.stage==='CLOSED'
+          : this.publisher?.confirmUnpublished(job.release);
+        if (!safe) conflict('검토 요청이 종료되었는지 확인해 주세요.');
         this.update(job,{closedRelease:job.release,release:null},'병합하지 않은 요청 복구');
         return this.restore(job,0,true);
       }
@@ -229,6 +246,7 @@ export class JobManager {
       return;
     }
     if (this.runs.has(job.id)) conflict('작업을 먼저 중단해 주세요.');
+    if (job.pending && this.recover(job) && (action==='resume' || job.status==='CANCELLED')) return;
     if (action==='cancel') {
       if (!last(job) || (!job.pending && job.checkpoints.length===1 && !job.changedFiles.length)) this.update(job,{status:'CANCELLED'});
       else this.restore(job,0,true);

@@ -51,6 +51,21 @@ export class Publisher {
     return {commit,sha,base:job.main};
   }
 
+  confirmUnpublished(release) {
+    const remote = this.repo.git('ls-remote','--heads','origin','refs/heads/'+branch).trim();
+    if (remote) {
+      const tip = remote.split(/\s/)[0];
+      if (!shaPattern.test(tip) || this.repo.git('merge-base',tip,release.base).trim()!==tip)
+        block('원격 aistudio 브랜치와 게시 상태를 개발자가 먼저 확인해 주세요.');
+    }
+    for (let page=1; ; page++) {
+      const list = this.api('pulls?state=all&head=choichanwoo001:aistudio&base=main&per_page=100&page='+page);
+      if (!Array.isArray(list) || list.some(pr=>pr.state==='open' || pr.head.sha===release.commit))
+        block('기존 검토 요청을 먼저 확인해 주세요.');
+      if (list.length<100) return true;
+    }
+  }
+
   submit(release) {
     const existing=this.api('pulls?state=all&head=choichanwoo001:aistudio&base=main&per_page=50');
     const prior=existing.find(pr=>pr.head.sha===release.commit);

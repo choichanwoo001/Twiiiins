@@ -91,3 +91,29 @@ test('Approval pins a single public tree, survives uncertain PR creation, waits 
   assert.deepEqual(repo.filesBetween(sync.sha,upstream),[]);
   assert.equal(git('merge-base',upstream,sync.sha).trim(),upstream);
 });
+
+test('Cancellation before publication requires a confirmed absence of branch changes and PRs',()=>{
+  const release={sha:'a'.repeat(40),commit:'b'.repeat(40),base:'c'.repeat(40)};
+  const job={release,status:'PR_PENDING',events:[]};
+  const manager=Object.create(JobManager.prototype);
+  manager.store={updateJob:(_,change)=>change(job)};
+  let restored=false;
+  manager.restore=(_,i,cancel)=>{restored=i===0 && cancel;};
+  let remote='',prs;
+  manager.publisher=new Publisher({git:()=>remote},()=>{
+    if (!prs) throw Error('offline');
+    return prs;
+  });
+  const cancel=()=>manager.action(job,{action:'cancel'});
+  assert.throws(cancel,/offline/);
+  prs=[{state:'closed',head:{sha:release.commit}}];
+  assert.throws(cancel);
+  prs=[];
+  remote=release.commit+' refs/heads/aistudio';
+  assert.throws(cancel);
+  assert.equal(restored,false);
+  remote='';
+  cancel();
+  assert.equal(restored,true);
+  assert.equal(job.release,null);
+});

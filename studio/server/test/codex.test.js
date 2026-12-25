@@ -339,3 +339,36 @@ test('Changing main after preview invalidates approval and keeps the work privat
   assert.equal(repo.head(),sha);
   assert.equal(job.approval,undefined);
 });
+
+test('Resume completes a validated Git checkpoint after interruption before SQLite save',async t=>{
+  const {manager,repo,start,store,target,read}=await editFixture(t,[]);
+  const job=await start();
+  const dir=path.join(repo.root,'frontend/dist-studio');
+  fs.appendFileSync(path.join(repo.root,'.git/info/exclude'),'\n/frontend/dist-studio/\n');
+  fs.mkdirSync(path.join(dir,'b'),{recursive:true});
+  fs.writeFileSync(path.join(dir,'b/index.html'),'verified');
+  const edits=new Map([[file,read().replace('공연','수정')]]);
+  const pending=repo.prepare(repo.head(),edits);
+  const ready={label:'feat: Studio '+job.id+' 버전 1',slot:'b',checks:['검증'],title:'제목',context:{plan:job.plan,verdict:{approved:true}}};
+  store.updateJob(job.id,j=>Object.assign(j,{pending:{...pending,ready},status:'IMPLEMENTING_AND_TESTING',operation:'execute'}));
+  repo.apply(pending,edits);
+  const sha=repo.commit(pending,ready.label);
+  manager.store=new StudioStore(store.dataDir);
+  const saved=manager.store.getLockStatus().job;
+  const good=read();
+  fs.writeFileSync(target,'external');
+  assert.throws(()=>manager.action(saved,{action:'resume'}));
+  assert.equal(read(),'external');
+  fs.writeFileSync(target,good);
+  assert.throws(()=>repo.committed({...saved.pending,entries:[{file,after:'different'}]}));
+  manager.action(saved,{action:'resume'});
+  assert.equal(saved.status,'PREVIEW_READY');
+  assert.equal(saved.pending,null);
+  assert.equal(saved.checkpoints.at(-1).sha,sha);
+  assert.equal(saved.validations.at(-1).sha,sha);
+  assert.equal(fs.readFileSync(path.join(dir,'current'),'utf8'),'b');
+  manager.action(saved,{action:'cancel'});
+  await manager.runs.get(saved.id).done;
+  assert.equal(saved.status,'CANCELLED');
+  assert.equal(manager.store.getLockStatus().locked,false);
+});

@@ -36,11 +36,16 @@ switch ($Action) {
     if ($Process.ExitCode -ne 0) { throw "Studio startup failed. See $ErrorLog" }
   }
   'Install' {
-    Invoke-StudioSupervisor 'check'
+    # Validate as the service user before Install. Run repeats the checks at startup.
+    # The elevated registrar must not read private files or run the project as administrator.
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) { throw 'Task already registered.' }
     $Identity = Get-Credential -Message 'Dedicated non-admin Windows account for Studio at boot'
     if (-not $Identity) { throw 'No service account supplied.' }
-    $Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" Run -NodePath "{1}"' -f $PSCommandPath,$NodePath
+    $Account = [System.Security.Principal.NTAccount]::new($Identity.UserName)
+    $Sid = $Account.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    $Owner = (Get-Acl -LiteralPath $PSScriptRoot).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($Sid -ne $Owner) { throw 'Use the dedicated Windows user that owns the Studio folder.' }
+    $Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{0}" Run -NodePath "{1}"' -f $PSCommandPath,$NodePath
     $TaskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Arguments -WorkingDirectory $PSScriptRoot
     $Trigger = New-ScheduledTaskTrigger -AtStartup
     $Settings = New-ScheduledTaskSettingsSet -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

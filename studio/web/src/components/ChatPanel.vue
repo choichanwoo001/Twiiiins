@@ -26,7 +26,7 @@
         <button v-if="!activeJob.workflow" class="btn-subtle" @click="$emit('escalate')">
           개발자 문의
         </button>
-        <button v-if="!running && (!activeJob.release || activeJob.release.stage==='CLOSED')" :disabled="busy" class="btn-subtle" @click="$emit('cancel')">
+        <button v-if="!running && (!activeJob.release?.number || activeJob.release.stage==='CLOSED')" :disabled="busy" class="btn-subtle" @click="$emit('cancel')">
           취소
         </button>
       </div>
