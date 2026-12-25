@@ -7,7 +7,7 @@
       <form @submit.prevent="submit" class="form">
         <label class="field">
           <span>아이디</span>
-          <input v-model="username" type="text" autocomplete="username" placeholder="editor" required />
+          <input v-model="username" type="text" autocomplete="username" placeholder="아이디" required />
         </label>
         <label class="field">
           <span>비밀번호</span>
@@ -19,7 +19,7 @@
         </button>
       </form>
 
-      <div class="dev-hint">
+      <div v-if="demo" class="dev-hint">
         로컬 기본 계정 · 편집자 <code>editor / editor-dev-password</code> · 개발자 <code>dev / dev-password</code>
       </div>
     </div>
@@ -31,8 +31,9 @@ import { ref } from 'vue';
 import { studioApi } from '../api.js';
 
 const emit = defineEmits(['logged-in']);
-const username = ref('editor');
-const password = ref('editor-dev-password');
+const demo = import.meta.env.MODE !== 'admin';
+const username = ref(demo ? 'editor' : '');
+const password = ref(demo ? 'editor-dev-password' : '');
 const error = ref('');
 const loading = ref(false);
 

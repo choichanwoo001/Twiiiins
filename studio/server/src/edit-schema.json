@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["replyText", "patches", "aiRiskFlag", "aiRiskReason", "technicalSpec"],
+  "properties": {
+    "replyText": { "type": "string" },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "mode", "find", "replace"],
+        "properties": {
+          "path": { "type": "string" },
+          "mode": { "type": "string", "enum": ["replace"] },
+          "find": { "type": "string" },
+          "replace": { "type": "string" }
+        }
+      }
+    },
+    "aiRiskFlag": { "type": "boolean" },
+    "aiRiskReason": { "type": "string" },
+    "technicalSpec": { "type": "string" }
+  }
+}

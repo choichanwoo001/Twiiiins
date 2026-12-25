@@ -52,6 +52,57 @@ export function applyFilePatches(repoRoot, patches = []) {
   return applied;
 }
 
+// Validate every replacement against the exact source shown to the model before writing any file.
+export function prepareSelectedPatches({ patches, fileMap }) {
+  const pending = new Map();
+  for (const patch of patches) {
+    const { path: rel, mode, find, replace } = patch || {};
+    if (mode !== 'replace' || !fileMap.has(rel) || !validatePath1Allowlist([rel]).ok ||
+        typeof find !== 'string' || !find.trim() || typeof replace !== 'string') {
+      throw new Error('Invalid selection or replacement');
+    }
+    const original = fileMap.get(rel);
+    const current = pending.get(rel) ?? original;
+    const newline = original.includes('\r\n') ? '\r\n' : '\n';
+    const needle = find.replace(/\r?\n/g, newline);
+    if (!current.includes(needle) || current.indexOf(needle) !== current.lastIndexOf(needle)) {
+      throw new Error('Expected a unique match');
+    }
+    pending.set(rel, current.replace(needle, () => replace.replace(/\r?\n/g, newline)));
+  }
+  return pending;
+}
+
+export function applySelectedPatches(repoRoot, { patches, fileMap }) {
+  const pending = prepareSelectedPatches({ patches, fileMap });
+  const root = fs.realpathSync(repoRoot);
+  const written = [];
+  function rollback() {
+    for (const rel of written) {
+      const target = path.join(root, rel);
+      if (fs.realpathSync(target) === target && fs.readFileSync(target, 'utf8') === pending.get(rel)) {
+        fs.writeFileSync(target, fileMap.get(rel), 'utf8');
+      }
+    }
+  }
+  try {
+    for (const [rel, result] of pending) {
+      const target = path.join(root, rel);
+      if (fs.realpathSync(target) !== target || fs.readFileSync(target, 'utf8') !== fileMap.get(rel)) {
+        throw new Error('Source changed during generation');
+      }
+      if (result === fileMap.get(rel)) continue;
+      fs.writeFileSync(target, result, 'utf8');
+      written.push(rel);
+    }
+    if (!written.length) throw new Error('Empty changes');
+    return { changedFiles: written, rollback };
+  } catch (err) {
+    rollback();
+    throw err;
+  }
+}
+
 export class StudioWorker {
   constructor({
     repoRoot = path.resolve(process.cwd(), '..', '..'),
@@ -68,7 +119,7 @@ export class StudioWorker {
    * Stage 1: allowlist + frontend build.
    * Stage 2: destructive guardrail evaluation on changed files.
    */
-  async runQualityGate({ pathType, changedFiles = [], aiRiskFlag = false, aiRiskReason = '', selfFix = null }) {
+  async runQualityGate({ build, pathType, changedFiles = [], aiRiskFlag = false, aiRiskReason = '', selfFix = null, maxAttempts = MAX_BUILD_RETRIES }) {
     if (pathType === 'PATH_1_UI') {
       const allow = validatePath1Allowlist(changedFiles);
       if (!allow.ok) {
@@ -83,10 +134,11 @@ export class StudioWorker {
 
     let attempts = 0;
     let lastError = '';
-    while (attempts < MAX_BUILD_RETRIES) {
+    while (attempts < maxAttempts) {
       attempts += 1;
       try {
-        await this.runCommand('npm', ['run', 'build'], { cwd: path.join(this.repoRoot, 'frontend') });
+        const activatePreview = build ? await build() : undefined;
+        if (!build) await this.runCommand('npm', ['run', 'build'], { cwd: path.join(this.repoRoot, 'frontend') });
         const guardrail = evaluateDestructiveGuardrail({
           changedFiles,
           aiRiskFlag,
@@ -94,13 +146,14 @@ export class StudioWorker {
         });
         return {
           ok: true,
+          activatePreview,
           attempts,
           guardrail,
           changedFiles
         };
       } catch (err) {
         lastError = err.stderr || err.message || String(err);
-        if (attempts < MAX_BUILD_RETRIES && typeof selfFix === 'function') {
+        if (attempts < maxAttempts && typeof selfFix === 'function') {
           await selfFix({ attempt: attempts, error: lastError });
         }
       }
@@ -111,44 +164,20 @@ export class StudioWorker {
       escalate: true,
       attempts,
       stage: 'BUILD_TEST_RETRY_EXCEEDED',
-      error: `자동 빌드/테스트 자가 수정 ${MAX_BUILD_RETRIES}회 초과: ${lastError.slice(0, 400)}`
+      error: `자동 빌드/테스트 ${maxAttempts}회 실패: ${lastError.slice(0, 400)}`
     };
   }
 
-  /**
-   * Unidirectional deploy handoff to GitHub main (ADR-0008).
-   * Safe dry-run unless STUDIO_GIT_PUSH_ENABLED=true.
-   */
+  // Phase 9 will submit a reviewed PR. No setting can enable a direct push.
   async publishApprovedJob({ jobId, summary, changedFiles = [] }) {
-    if (!this.gitPushEnabled) {
-      return {
-        pushed: false,
-        dryRun: true,
-        commitMessage: `studio(${jobId}): ${summary}`,
-        changedFiles
-      };
-    }
-
-    if (changedFiles.length > 0) {
-      await this.runCommand('git', ['add', ...changedFiles], { cwd: this.repoRoot });
-    }
-    const commitMessage = `studio(${jobId}): ${summary}`;
-    await this.runCommand('git', ['commit', '-m', commitMessage], { cwd: this.repoRoot });
-    await this.runCommand('git', ['push', 'origin', 'HEAD:main'], { cwd: this.repoRoot });
-    const { stdout: sha } = await this.runCommand('git', ['rev-parse', '--short', 'HEAD'], { cwd: this.repoRoot });
-
-    return {
-      pushed: true,
-      dryRun: false,
-      commitSha: sha.trim(),
-      commitMessage,
-      changedFiles
-    };
+    return { pushed: false, dryRun: true, jobId, summary, changedFiles };
   }
 }
 
 async function defaultRunCommand(cmd, args, opts = {}) {
-  const isWin = process.platform === 'win32';
-  const bin = isWin && cmd === 'npm' ? 'npm.cmd' : cmd;
-  return execFileAsync(bin, args, { ...opts, maxBuffer: 10 * 1024 * 1024 });
+  const options = { ...opts, windowsHide: true, maxBuffer: 10 * 1024 * 1024 };
+  if (process.platform === 'win32' && cmd === 'npm' && args.join(' ') === 'run build') {
+    return execFileAsync('cmd.exe', ['/d', '/c', 'npm run build'], options);
+  }
+  return execFileAsync(cmd, args, options);
 }

@@ -204,20 +204,13 @@ const BRIDGE_RUNTIME_SCRIPT = `
     } else if (msg.type === 'STUDIO_SYNC_TAGS' && Array.isArray(msg.tagIds)) {
       taggedIds = new Set(msg.tagIds);
       syncTaggedHighlights();
-    } else if (msg.type === 'STUDIO_NAVIGATE' && typeof msg.path === 'string') {
-      if (/^\\/(admin|login)/i.test(msg.path)) return;
-      if (window.location.pathname !== msg.path) {
-        window.history.pushState({}, '', msg.path);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-        setTimeout(function () {
-          syncTaggedHighlights();
-          notifyRoute();
-        }, 120);
-      }
     }
   });
 
-  window.addEventListener('popstate', notifyRoute);
+  window.addEventListener('studio:route-change', function () {
+    notifyRoute();
+    requestAnimationFrame(syncTaggedHighlights);
+  });
   window.parent.postMessage({ type: 'STUDIO_BRIDGE_READY', path: window.location.pathname }, '*');
 })();
 `;

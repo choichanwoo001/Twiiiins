@@ -1,9 +1,11 @@
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
 export const TERMINAL_STATES = new Set([
   'DEPLOYED',
+  'LOCAL_APPROVED',
   'ROLLED_BACK',
   'CANCELLED',
   'EXPIRED',
@@ -31,54 +33,67 @@ export class StudioStore {
   constructor(dataDir = process.env.STUDIO_DATA_DIR || path.resolve(process.cwd(), 'data')) {
     this.dataDir = dataDir;
     fs.mkdirSync(this.dataDir, { recursive: true });
-    this.stateFile = path.join(this.dataDir, 'studio-state.json');
-    this.auditFile = path.join(this.dataDir, 'audit-logs.jsonl');
-    this.state = this._loadState();
+    this.file = path.join(dataDir, 'studio.sqlite');
+    this.state = this.transaction(db => {
+      db.exec('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY, revision INTEGER, lock TEXT); CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+      const meta = db.prepare('SELECT * FROM metadata WHERE id=1').get();
+      this.revision = meta?.revision || 0;
+      if (meta) return {
+        activeCodeLock: JSON.parse(meta.lock),
+        jobs: Object.fromEntries(db.prepare('SELECT * FROM jobs').all().map(row => [row.id, JSON.parse(row.body)]))
+      };
+      // Import once, atomically. A corrupt legacy store must never silently unlock a job.
+      const read = (file, fallback) => fs.existsSync(path.join(dataDir,file)) ? fs.readFileSync(path.join(dataDir,file),'utf8') : fallback;
+      const state = JSON.parse(read('studio-state.json', '{"activeCodeLock":null,"jobs":{}}'));
+      db.prepare('INSERT INTO metadata VALUES(1,0,?)').run(JSON.stringify(state.activeCodeLock));
+      for (const job of Object.values(state.jobs)) db.prepare('INSERT INTO jobs VALUES(?,?)').run(job.id, JSON.stringify(job));
+      for (const line of read('audit-logs.jsonl','').split('\n').filter(Boolean))
+        db.prepare('INSERT INTO audit(body) VALUES(?)').run(JSON.stringify(JSON.parse(line)));
+      return state;
+    });
     this.recoverInterruptedJobs();
   }
 
-  _loadState() {
-    if (!fs.existsSync(this.stateFile)) {
-      return { activeCodeLock: null, jobs: {} };
-    }
+  transaction(action) {
+    const db = new DatabaseSync(this.file);
     try {
-      return JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
-    } catch {
-      return { activeCodeLock: null, jobs: {} };
-    }
+      db.exec('PRAGMA busy_timeout=3000; BEGIN IMMEDIATE');
+      const result = action(db);
+      db.exec('COMMIT');
+      return result;
+    } finally { db.close(); }
   }
 
-  _saveState() {
-    const tmp = `${this.stateFile}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
-    fs.renameSync(tmp, this.stateFile);
+  _saveState(job) {
+    this.transaction(db => {
+      const updated = db.prepare('UPDATE metadata SET revision=revision+1, lock=? WHERE id=1 AND revision=?')
+        .run(JSON.stringify(this.state.activeCodeLock), this.revision);
+      if (!updated.changes) throw new Error('Studio storage changed. Restart this instance.');
+      const save = db.prepare('INSERT OR REPLACE INTO jobs VALUES(?,?)');
+      for (const entry of job ? [job] : Object.values(this.state.jobs)) save.run(entry.id, JSON.stringify(entry));
+    });
+    this.revision++;
   }
 
   appendAudit(entry) {
-    const record = {
-      id: crypto.randomUUID(),
-      at: new Date().toISOString(),
-      ...entry
-    };
-    fs.appendFileSync(this.auditFile, `${JSON.stringify(record)}\n`, 'utf8');
+    const record = { id: crypto.randomUUID(), at: new Date().toISOString(), ...entry };
+    this.transaction(db => db.prepare('INSERT INTO audit(body) VALUES(?)').run(JSON.stringify(record)));
     return record;
   }
 
   listAuditLogs(limit = 50) {
-    if (!fs.existsSync(this.auditFile)) return [];
-    const lines = fs.readFileSync(this.auditFile, 'utf8').trim().split('\n').filter(Boolean);
-    return lines.slice(-limit).reverse().map((l) => JSON.parse(l));
+    return this.transaction(db => db.prepare('SELECT body FROM audit ORDER BY seq DESC LIMIT ?').all(limit).map(row => JSON.parse(row.body)));
   }
 
-  /**
-   * Home-server restart recovery (#30):
-   * - Human-wait states persist across restart.
-   * - Active execution states (IMPLEMENTING_AND_TESTING / DEPLOYING) abort safely to ESCALATED + unlock.
-   */
   recoverInterruptedJobs() {
     const aborted = [];
     for (const job of Object.values(this.state.jobs)) {
-      if (ACTIVE_EXECUTION_STATES.has(job.status)) {
+      if (job.workflow && ['PLANNING','IMPLEMENTING_AND_TESTING','RESTORING'].includes(job.status)) {
+        job.status = 'PAUSED';
+        job.problem = '서버가 재시작되었습니다. 저장된 버전과 파일을 확인한 뒤 이어갈 수 있습니다.';
+        this.appendAudit({ event: 'RESTART_PAUSED', jobId: job.id });
+        aborted.push(job);
+      } else if (ACTIVE_EXECUTION_STATES.has(job.status)) {
         job.status = 'ESCALATED';
         job.escalationReason = '홈서버 재시작으로 진행 중이던 자동 실행이 안전하게 중단되었습니다.';
         job.updatedAt = new Date().toISOString();
@@ -108,7 +123,7 @@ export class StudioStore {
       return null;
     }
     const lastActivity = Date.parse(job.updatedAt || lock.acquiredAt);
-    if (now - lastActivity >= LOCK_INACTIVITY_MS) {
+    if (!job.workflow && now - lastActivity >= LOCK_INACTIVITY_MS) {
       job.status = 'EXPIRED';
       job.updatedAt = new Date(now).toISOString();
       this.state.activeCodeLock = null;
@@ -152,12 +167,12 @@ export class StudioStore {
       pathType,
       status: initialStatus,
       targetPage,
-      tags: tags.slice(0, 5),
+      tags: [...tags],
       clarifyTurns: 0,
       prototypeTurns: 0,
       designFeedbackRounds: 0,
       messages: [
-        { id: crypto.randomUUID(), sender: 'user', text: prompt, tags: tags.slice(0, 5), at: now }
+        { id: crypto.randomUUID(), sender: 'user', text: prompt, tags: [...tags], at: now }
       ],
       prototypeHtml: null,
       modificationPlan: null,
@@ -184,7 +199,7 @@ export class StudioStore {
   }
 
   getJob(id) {
-    return this.state.jobs[id] || null;
+    return Object.hasOwn(this.state.jobs, id) ? this.state.jobs[id] : null;
   }
 
   listJobs() {
@@ -199,7 +214,7 @@ export class StudioStore {
     if (TERMINAL_STATES.has(job.status) && this.state.activeCodeLock?.jobId === id) {
       this.state.activeCodeLock = null;
     }
-    this._saveState();
+    this._saveState(job);
     return job;
   }
 

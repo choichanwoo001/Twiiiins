@@ -98,6 +98,8 @@ services:
       - "443:443"
     volumes:
       - ./aws/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - /srv/twiiiins-studio/nginx:/etc/nginx/studio:ro
+      - /srv/twiiiins-studio/socket:/run/studio:ro
       - ./aws/nginx/data/certbot/conf:/etc/letsencrypt
       - ./aws/nginx/data/certbot/www:/var/www/certbot
       - ./frontend/dist:/usr/share/nginx/html:ro

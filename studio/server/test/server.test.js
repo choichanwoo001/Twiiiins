@@ -6,10 +6,40 @@ import path from 'node:path';
 import { StudioStore, LOCK_INACTIVITY_MS } from '../src/store.js';
 import { classifyIntent, evaluateDestructiveGuardrail } from '../src/guardrail.js';
 import { StudioAuth } from '../src/auth.js';
+import { createStudioApp } from '../src/index.js';
+import { StudioClaudeClient } from '../src/claude.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'twiiiins-studio-test-'));
 }
+
+test('New jobs and follow-ups keep all selected elements beyond the fifth', async (t) => {
+  const store = new StudioStore(tempDir());
+  const auth = new StudioAuth('test');
+  const token = auth.signSession({ username: 'editor', role: 'EDITOR' });
+  const app = createStudioApp({ store, auth, claude: new StudioClaudeClient({ apiKey: '' }) });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => server.close());
+
+  async function post(path, body) {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/studio/jobs${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: auth.cookieHeader(token).split(';')[0] },
+      body: JSON.stringify(body)
+    });
+    assert.ok(res.ok);
+    return (await res.json()).job;
+  }
+
+  const tags = Array.from({ length: 7 }, (_, id) => ({ id, label: `Title ${id}` }));
+  const job = await post('', { prompt: '제목 색상 변경', tags });
+  assert.deepEqual(job.tags, tags);
+  assert.deepEqual(job.messages[0].tags, tags);
+  const updated = await post(`/${job.id}/messages`, { text: '크기도 변경', tags: tags.slice(1) });
+  assert.deepEqual(updated.tags, tags.slice(1));
+  assert.deepEqual(updated.messages[0].tags, tags);
+});
 
 test('Edit Lock blocks concurrent code jobs, allows Path 0 DB edits, and auto-expires after 24h', () => {
   const dir = tempDir();
