@@ -12,15 +12,16 @@ test('Admin rejects local credentials, wrong hosts, cross-origin writes and prev
   const account=await createAccount('owner',password);
   assert.ok(!JSON.stringify(account).includes(password));
   assert.throws(()=>new AdminAuth({...settings,STUDIO_HOST:preview},account));
-  const auth=new AdminAuth(settings,account);
+  assert.throws(()=>new AdminAuth({...settings,STUDIO_TUNNEL_ENABLED:'invalid'},account));
+  const auth=new AdminAuth({...settings,STUDIO_TUNNEL_ENABLED:'true'},account);
   assert.equal(await auth.authenticate('dev','dev-password'),null);
   const user=await auth.authenticate('owner',password);
   assert.equal(user.role,'DEVELOPER');
   const token=auth.signSession(user);
   const cookie=auth.cookieHeader(token);
   assert.match(cookie,/^__Host-studio=.*HttpOnly; Secure; SameSite=Strict/);
-  function request(server,session,body,source=origin) {
-    const headers={host:server,cookie:session,origin:source,'x-forwarded-proto':'https','x-forwarded-host':server};
+  function request(server,session,body,source=origin,extra={}) {
+    const headers={host:server,cookie:session,origin:source,'x-forwarded-proto':'https',...extra};
     const req={method:body?'POST':'GET',body,path:server===preview?'/__session':'/api/studio/jobs',
       get:name=>headers[name],is:mime=>mime===(server===preview?'text/plain':'application/json')};
     let status=200,issued;
@@ -30,6 +31,8 @@ test('Admin rejects local credentials, wrong hosts, cross-origin writes and prev
     return {status,issued,user:req.studioUser};
   }
   assert.equal(request(host,cookie).user,user);
+  assert.equal(request(host,cookie,null,origin,{'x-forwarded-proto':'http'}).status,403);
+  assert.equal(request(host,cookie,null,origin,{'x-forwarded-host':preview}).status,403);
   assert.equal(request(host,cookie,{},'https://'+preview).status,403);
   assert.equal(request('localhost',cookie).status,403);
   assert.equal(request(preview,cookie).status,401);

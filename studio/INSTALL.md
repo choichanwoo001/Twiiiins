@@ -1,10 +1,10 @@
-# Windows 집 서버와 OCI 연결
+# Windows 집 서버와 Cloudflare Tunnel
 
-Studio 사용자는 한 명입니다. 외부 브라우저는 `https://studio.twiiiins.com`에 로그인하고, 미리보기는 `https://preview-studio.twiiiins.com`에서 실행합니다. 두 주소의 HTTPS는 OCI Nginx에서 종료합니다. 집 서버가 OCI로 여는 역방향 SSH 연결을 통해서만 Nginx가 Windows의 127.0.0.1:4170에 접근합니다. Cloudflare, 공유기 포트 개방, 집 고정 IP, 클라이언트 앱은 필요하지 않습니다. OCI 관리자는 프록시를 제어할 수 있으므로 신뢰하는 서버에서만 운영합니다.
+관리자 화면과 미리보기는 집 서버에서 실행합니다. 두 전용 호스트의 HTTPS 요청만 Cloudflare Tunnel을 통해 Windows의 `127.0.0.1:4170`으로 전달합니다. 운영 OCI, 공유기 포트, 메인 사이트의 DNS와 인증서는 변경하지 않습니다. 로그인은 Studio 관리자 계정을 사용합니다.
 
 ## 1. Windows에서 설치 준비
 
-전용 일반 Windows 사용자 프로필에 Git for Windows, Node.js 24 LTS, Windows OpenSSH 클라이언트를 설치합니다. 이 계정으로만 접근 가능한 새 폴더에서 실행합니다. 코드 검토 중에는 PR 브랜치로 설치 준비까지만 진행할 수 있습니다.
+전용 일반 Windows 사용자 프로필에 Git for Windows와 Node.js 24 LTS를 설치합니다. 이 계정으로만 접근 가능한 새 폴더에서 실행합니다. 코드 검토 중에는 PR 브랜치로 설치 준비까지만 진행할 수 있습니다.
 
 ~~~powershell
 git clone --branch codex/studio-home-admin https://github.com/choichanwoo001/Twiiiins.git Twiiiins-Studio
@@ -12,9 +12,9 @@ Set-Location Twiiiins-Studio
 powershell -NoProfile -File .\studio\setup-admin.ps1
 ~~~
 
-설치 프로그램은 의존성과 Chromium 설치, 웹·미리보기 빌드, 관리자 한 명 등록, 전용 SSH 키 생성과 설정 검사를 수행합니다. 비밀번호 입력은 표시되지 않습니다. 비밀번호 관리자에서 생성한 16자 이상 비밀번호를 사용하세요. 저장되는 것은 무작위 salt와 scrypt 해시입니다. 재실행 시 계정과 키를 유지합니다. 운영 계정과 개인 PC의 SSH 키는 사용하지 않습니다. 설치만으로 외부 연결, AI, GitHub 푸시, 자동 시작이 켜지지 않습니다.
+설치 프로그램은 의존성과 Chromium 설치, 웹·미리보기 빌드, 관리자 한 명 등록, 설정 검사를 수행합니다. 비밀번호 입력은 표시되지 않습니다. 비밀번호 관리자에서 생성한 16자 이상 비밀번호를 사용하세요. 저장되는 것은 무작위 salt와 scrypt 해시입니다. 재실행 시 계정을 유지합니다. 설치만으로 외부 연결, AI, GitHub 푸시, 자동 시작이 켜지지 않습니다.
 
-`studio/run/tunnel_key.pub`만 OCI 관리자에게 전달합니다. `studio/run`, `studio/server/data`, `.env.access`, Codex 홈은 공유하지 않습니다. 로그인은 한 번에 한 세션이며 새 로그인, 서버 재시작, 로그아웃 또는 8시간 뒤 만료됩니다. 15분 동안 8회 실패하면 해당 계정의 시도가 제한됩니다. 계정 복구 시 서버를 중지하고 `studio/run/admin.json`을 보호된 백업 위치로 옮긴 뒤 `node studio/server/src/admin.js`를 실행합니다.
+`studio/run`, `studio/server/data`, `.env.access`, Codex 홈은 공유하지 않습니다. 로그인은 한 번에 한 세션이며 새 로그인, 서버 재시작, 로그아웃 또는 8시간 뒤 만료됩니다. 15분 동안 8회 실패하면 해당 계정의 시도가 제한됩니다. 계정 복구 시 서버를 중지하고 `studio/run/admin.json`을 보호된 백업 위치로 옮긴 뒤 `node studio/server/src/admin.js`를 실행합니다.
 
 ## 2. 검토와 병합 후 서버 활성화 준비
 
@@ -39,31 +39,19 @@ codex login status
 
 본인의 ChatGPT 계정으로 로그인합니다. `studio/.env.access`의 `CODEX_HOME`에는 위 절대 경로를, `STUDIO_CODEX_BIN`에는 실제 codex.exe의 절대 경로를 지정합니다. npm 설치본은 패키지의 vendor 디렉터리 아래 네이티브 실행 파일을 사용합니다. CLI 버전 변경 시 경로와 지원 옵션을 확인하세요. `STUDIO_SERVER_AI_ENABLED=true`로 설정합니다. 선택형 네이티브 훅은 [README](README.md)의 신뢰 절차를 따릅니다. 서버에 로그인한 뒤에는 개인 PC에서 Codex 앱을 켜 둘 필요가 없습니다.
 
-## 3. OCI 관리자 작업
+## 3. 집 서버에 Cloudflare Tunnel 연결
 
-운영 변경 승인을 받은 뒤에만 진행합니다. 두 서브도메인의 A·AAAA 레코드와 인증서 발급 가능 여부, 실제 배포 디렉터리, Docker 사용자 매핑, SSH 설정을 확인합니다. 사이트의 배포 작업은 저장소 전체를 OCI로 복사하지 않으므로 검토한 `studio/oci/ssh-match.conf`와 `studio/nginx/oci.conf`를 별도로 준비합니다.
+1. Cloudflare에서 두 호스트를 게시할 수 있는지 먼저 확인합니다. 네임서버 이전이나 운영 DNS 변경이 필요하면 중단하고 Studio 전용 도메인 사용을 별도 검토합니다. 현재 서버는 아래 두 호스트만 허용합니다.
+2. Windows에 `--token-file`을 지원하는 cloudflared를 설치합니다. Cloudflare에서 전용 원격 관리 터널을 만들고 아래 두 호스트만 게시합니다. HTTP Host Header 재정의는 비워 두고 두 호스트에 HTTPS 강제 및 캐시 우회를 적용합니다. 기존 운영 도메인이나 와일드카드를 연결하지 않습니다.
 
-1. Linux에 홈 디렉터리와 로그인 셸이 없는 전용 `studio-tunnel` 사용자를 만듭니다. `/etc/ssh/studio-tunnel.pub`에 전달받은 공개키 한 줄만 설치합니다. 소유자는 root, 파일 권한은 0644입니다. 사용자에게 sudo 또는 Docker 권한을 주지 않습니다.
-2. `studio/oci/ssh-match.conf`를 `/etc/ssh/sshd_config`의 **맨 끝**에 추가합니다. 기존 관리자 세션을 유지한 채 `sudo sshd -t`와 `sudo sshd -T -C user=studio-tunnel,addr=127.0.0.1,host=localhost`로 결과를 확인한 뒤 SSH 서비스를 reload합니다. MaxSessions 0, TCP 전달 차단, 원격 Unix 소켓만 허용하는 구성입니다. 원격 Unix 소켓 경로는 해당 계정의 파일 권한으로 제한합니다.
-3. OCI 앱 루트에서 아래 디렉터리를 준비합니다. 기존 Nginx 컨테이너의 실제 그룹 번호를 사용합니다. setgid 디렉터리와 소켓 권한 0660으로 Nginx가 접속합니다. Nginx 설정 디렉터리는 root만 쓸 수 있어야 합니다. 이 PR의 Compose와 Nginx 설정이 운영에 반영되면 두 경로가 읽기 전용으로 마운트됩니다.
+   | 호스트 | 서비스 |
+   | --- | --- |
+   | studio.twiiiins.com | http://127.0.0.1:4170 |
+   | preview-studio.twiiiins.com | http://127.0.0.1:4170 |
 
-~~~bash
-sudo install -d -m 0755 /srv/twiiiins-studio/nginx
-sudo install -d -m 2750 -o studio-tunnel -g "$(docker compose exec -T nginx id -g nginx)" /srv/twiiiins-studio/socket
-sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-~~~
-
-4. 신뢰할 수 있는 OCI 콘솔에서 공개 호스트 키를 확인합니다. Windows의 `studio/run/known_hosts`에 `twiiiins.com ssh-ed25519 공개키본문` 한 줄을 ASCII로 저장하고 `ssh-keygen -lf .\studio\run\known_hosts` 결과와 대조합니다. 호스트 키 확인을 끄지 않습니다. Windows 설정에서 `STUDIO_SSH_ENABLED=true`로 바꾸고 4절의 Check와 Run으로 터널을 먼저 확인합니다.
-5. OCI의 HTTP 80 경로가 두 호스트의 `/.well-known/acme-challenge/`를 기존 Certbot 웹루트로 처리하는지 확인합니다. 운영 사이트 인증서와 분리된 인증서를 발급합니다. 실제 전체 인증서 경로를 확인한 뒤 검토한 설정 파일을 활성화합니다. 아래 명령에서 마지막 파일 경로는 OCI에 복사한 파일 위치에 맞춥니다.
-
-~~~bash
-docker compose run --rm --entrypoint certbot certbot certonly --webroot -w /var/www/certbot \
-  --cert-name studio.twiiiins.com -d studio.twiiiins.com -d preview-studio.twiiiins.com
-sudo install -m 0644 ./oci.conf /srv/twiiiins-studio/nginx/oci.conf
-docker compose exec -T nginx nginx -t && docker compose exec -T nginx nginx -s reload
-~~~
-
-검사에 실패하면 새 설정을 `*.conf` 밖으로 이동하고 재검사합니다. 복구할 때도 같은 방법으로 Studio 설정만 해제하고 Nginx를 reload합니다. 운영 사이트, 인증서 갱신, 두 호스트의 로그인 전 접근 거부와 로그인 후 화면을 확인합니다. 집 서버가 중지되면 Studio 경로만 일시적으로 502를 반환합니다.
+3. 설치 프로그램이 접근을 제한한 `studio/run/tunnel.token` 파일에 토큰 값만 한 줄로 저장합니다. 토큰은 커밋하거나 명령줄에 넣지 않습니다. 별도 Windows 터널 서비스는 설치하지 않습니다.
+4. `studio/.env.access`에서 `STUDIO_CLOUDFLARED_BIN`에 cloudflared.exe의 절대 경로를 지정하고 `STUDIO_TUNNEL_ENABLED=true`로 설정합니다. 관리자 모드는 Cloudflare Access 방식의 4180 포트를 사용하지 않습니다.
+5. 아래 Check와 Run 후 외부 브라우저에서 관리자 로그인, 로그인 전 미리보기 접근 거부, 로그인 후 미리보기와 로그아웃을 확인합니다. 외부 연결을 중지하려면 Run 또는 예약 작업을 중지하고 `STUDIO_TUNNEL_ENABLED=false`로 변경한 뒤 다시 시작합니다.
 
 ## 4. Windows 시작과 점검
 

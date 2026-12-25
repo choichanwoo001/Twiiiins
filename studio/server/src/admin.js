@@ -30,7 +30,7 @@ export class AdminAuth {
       throw Error('Invalid Studio administrator file');
     const host = env.STUDIO_HOST;
     if (host !== 'studio.twiiiins.com' || env.STUDIO_PREVIEW_HOST !== 'preview-studio.twiiiins.com' ||
-        env.STUDIO_GIT_PUSH_ENABLED !== 'false' || env.STUDIO_TUNNEL_ENABLED !== 'false' ||
+        env.STUDIO_GIT_PUSH_ENABLED !== 'false' || !['true','false'].includes(env.STUDIO_TUNNEL_ENABLED) ||
         env.STUDIO_CONTAINER === 'true') throw Error('Check administrator host and server settings.');
     this.account = account;
     this.host = host;
@@ -82,8 +82,11 @@ export class AdminAuth {
       const deny = (status,error) => res.status(status).json({error});
       res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
         'Strict-Transport-Security':'max-age=31536000','Cross-Origin-Resource-Policy':preview?'same-site':'same-origin'});
+      // The tunnel preserves Host; a second forwarded host is optional.
+      const forwarded = req.get('x-forwarded-host');
+      res.set('X-Robots-Tag','noindex, nofollow');
       if ((!preview && host !== this.host) || req.get('x-forwarded-proto') !== 'https' ||
-          req.get('x-forwarded-host')?.toLowerCase() !== host) return deny(403,'HOST_DENIED');
+          (forwarded !== undefined && forwarded.toLowerCase() !== host)) return deny(403,'HOST_DENIED');
       const origin = 'https://' + this.host;
       res.set('Content-Security-Policy',preview
         ? "frame-ancestors "+origin+"; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'none'; connect-src 'self'; script-src 'self' 'unsafe-inline'"

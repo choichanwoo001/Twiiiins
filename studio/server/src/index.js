@@ -47,8 +47,8 @@ export function createStudioApp({
       next();
     });
   }
-  // Liveness is only available on the internal listener. The gateway does not proxy it.
-  app.get('/health', (_req, res) => {
+  app.get('/health', (req, res) => {
+    if (admin && (req.hostname !== '127.0.0.1' || req.get('x-forwarded-proto'))) return res.sendStatus(404);
     res.json({ status: 'ok', service: 'twiiiins-studio', authMode: auth.mode || 'local' });
   });
   if (admin) app.post('/__session',express.text({limit:'128b'}));

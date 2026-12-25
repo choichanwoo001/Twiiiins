@@ -1,6 +1,6 @@
 # Twiiiins Studio (`studio.twiiiins.com`)
 
-**집 서버 설치는 [Windows 관리자 설치 안내](INSTALL.md)를 따릅니다.** 관리자 ID와 비밀번호로 로그인하고 기존 OCI Nginx에서 HTTPS를 처리합니다. 아래 Cloudflare Access 절차는 다른 배포 방식입니다.
+**집 서버 설치는 [Windows 관리자 설치 안내](INSTALL.md)를 따릅니다.** 관리자 ID와 비밀번호로 로그인하고 Cloudflare Tunnel로 집 서버에 직접 연결합니다. 운영 OCI는 경유하지 않습니다. 아래 Cloudflare Access 절차는 다른 배포 방식입니다.
 
 본 사이트(`twiiiins.com`)와 격리되어 집 홈서버에서 실행되는 자동 수정 스튜디오 앱입니다 ([docs/studio-v2-spec.md](../docs/studio-v2-spec.md), [ADR-0006](../docs/adr/0006-isolate-site-editor-studio-app.md)).
 

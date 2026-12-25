@@ -11,7 +11,7 @@ function Assert-StudioExit([string]$Step) {
 }
 Push-Location $Root
 try {
-  foreach ($Tool in 'git.exe','node.exe','npm.cmd','ssh.exe','ssh-keygen.exe') {
+  foreach ($Tool in 'git.exe','node.exe','npm.cmd') {
     Get-Command $Tool -ErrorAction Stop | Out-Null
   }
   if ([int](& node.exe -p "process.versions.node.split('.')[0]") -lt 24) { throw 'Install Node.js 24 LTS.' }
@@ -41,12 +41,7 @@ try {
     & node.exe studio/server/src/admin.js
     Assert-StudioExit 'Administrator'
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $Runtime 'tunnel_key'))) {
-    & node.exe -e "require('node:child_process').execFileSync('ssh-keygen.exe',['-q','-t','ed25519','-C','studio-tunnel','-N','','-f','studio/run/tunnel_key'])"
-    Assert-StudioExit 'Tunnel key'
-  }
   & node.exe studio/server/src/supervisor.js check
   Assert-StudioExit 'Configuration'
-  Write-Host 'Ready for OCI setup. Only transfer the public file studio/run/tunnel_key.pub.'
-  Write-Host 'See studio/INSTALL.md for Codex login, SSH verification and startup.'
+  Write-Host 'See studio/INSTALL.md for Codex login, Cloudflare Tunnel and startup.'
 } finally { Pop-Location }

@@ -9,6 +9,15 @@ on:
       - 'README.md'
       - 'assets/**'
       - 'docs/**'
+      # Studio-only changes do not ship to OCI.
+      - 'studio/**'
+      - '.agents/skills/studio-*/**'
+      - '**/AGENTS.md'
+      - 'frontend/.gitignore'
+      - 'frontend/dev-data/**'
+      - 'frontend/studio-bridge/**'
+      - '.github/workflows/verify.yml'
+      - '.github/workflows/deploy.yml'
 
 permissions:
   contents: read

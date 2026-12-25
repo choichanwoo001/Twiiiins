@@ -34,14 +34,7 @@ function checkFile(file, name) {
 }
 
 function prepare(env) {
-  if (env.STUDIO_AUTH_MODE === 'admin') {
-    if (!['true','false'].includes(env.STUDIO_SSH_ENABLED)) throw Error('Check STUDIO_SSH_ENABLED');
-    if (env.STUDIO_SSH_ENABLED === 'true') {
-      checkFile(env.STUDIO_SSH_BIN,'STUDIO_SSH_BIN');
-      checkFile(path.join(runtime,'tunnel_key'),'run/tunnel_key');
-      checkFile(path.join(runtime,'known_hosts'),'run/known_hosts');
-    }
-  } else checkFile(env.STUDIO_NGINX_BIN, 'STUDIO_NGINX_BIN');
+  if (env.STUDIO_AUTH_MODE !== 'admin') checkFile(env.STUDIO_NGINX_BIN, 'STUDIO_NGINX_BIN');
   if (env.STUDIO_TUNNEL_ENABLED === 'true') {
     checkFile(env.STUDIO_CLOUDFLARED_BIN, 'STUDIO_CLOUDFLARED_BIN');
     checkFile(token, 'run/tunnel.token');
@@ -83,8 +76,8 @@ export function supervise(name, bin, args, cwd, env) {
   child.once('close', code => {
     children.delete(name);
     if (stopping) return;
-    if (name==='api' && env.STUDIO_SSH_ENABLED==='true') {
-      // Do not leave an SSH forward alive if another process could claim the API port.
+    if (name==='api' && env.STUDIO_TUNNEL_ENABLED==='true') {
+      // Do not leave a tunnel alive if another process could claim the API port.
       stopAll();
       process.exitCode=1;
       return;
@@ -148,7 +141,7 @@ async function main(action) {
     STUDIO_REPO_DIR: root, STUDIO_DATA_DIR: path.join(server, 'data/access')
   });
   if (!admin) supervise('gateway', env.STUDIO_NGINX_BIN, nginxArgs, runtime, common);
-  if (admin ? env.STUDIO_SSH_ENABLED === 'true' : env.STUDIO_TUNNEL_ENABLED === 'true') {
+  if (env.STUDIO_TUNNEL_ENABLED === 'true') {
     // Never connect a tunnel to a development server or an occupied gateway port.
     for (let attempt = 0; ; attempt++) {
       if (stopping) return;
@@ -156,16 +149,6 @@ async function main(action) {
         if (attempt >= 20) throw err;
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
-    }
-    if (admin) {
-      supervise('ssh',env.STUDIO_SSH_BIN,[
-        '-F','none','-NT','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes',
-        '-o','UserKnownHostsFile=known_hosts','-o','GlobalKnownHostsFile=none','-o','UpdateHostKeys=no',
-        '-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=20','-o','ServerAliveCountMax=3',
-        '-o','ConnectTimeout=15','-i','tunnel_key','-R','/srv/twiiiins-studio/socket/api.sock:127.0.0.1:4170',
-        'studio-tunnel@twiiiins.com'
-      ],runtime,common);
-      return;
     }
     supervise('tunnel', env.STUDIO_CLOUDFLARED_BIN, ['tunnel', '--no-autoupdate', 'run', '--token-file', token], runtime, common);
   }

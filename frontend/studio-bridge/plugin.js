@@ -221,6 +221,13 @@ export function studioBridgePlugin() {
     name: 'twiiiins-studio-bridge',
     enforce: 'pre',
     transform(code, id) {
+      if (path.relative(rootDir, id).replaceAll('\\', '/') === 'src/main.js') {
+        return { code: code + `
+router.afterEach((_to, _from, failure) => {
+  if (!failure) window.dispatchEvent(new Event('studio:route-change'))
+})
+`, map: null };
+      }
       if (!id.endsWith('.vue')) return null;
       const relPath = path.relative(rootDir, id).replaceAll('\\', '/');
       if (!relPath.startsWith('src/')) return null;

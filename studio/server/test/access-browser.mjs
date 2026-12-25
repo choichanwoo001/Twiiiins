@@ -20,7 +20,7 @@ const admin = process.argv.includes('--admin');
 const password = randomUUID();
 const { auth, issue } = admin ? {
   auth:new AdminAuth({STUDIO_HOST:'studio.twiiiins.com', STUDIO_PREVIEW_HOST:'preview-studio.twiiiins.com',
-    STUDIO_TUNNEL_ENABLED:'false',STUDIO_GIT_PUSH_ENABLED:'false',STUDIO_SERVER_AI_ENABLED:'true'},
+    STUDIO_TUNNEL_ENABLED:'true',STUDIO_GIT_PUSH_ENABLED:'false',STUDIO_SERVER_AI_ENABLED:'true'},
     await createAccount('tester',password)), issue:async()=>null
 } : await fixture({ STUDIO_SERVER_AI_ENABLED: 'true' });
 const live = process.argv.includes('--live-chat');
@@ -34,13 +34,9 @@ let port = server.address().port;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', windowsHide: true }).trim();
 let container, browser;
 try {
-  if (process.argv.includes('--gateway')) {
+  if (!admin && process.argv.includes('--gateway')) {
     const config = path.join(root, 'studio/nginx');
-    const upstream = admin ? fs.readFileSync(path.join(config,'oci.conf'),'utf8')
-      .replace(/server \{[\s\S]*?listen 443 ssl http2;/,'server { listen 80;')
-      .replace(/^ +ssl_certificate.*$/gm,'')
-      .replace('unix:/run/studio/api.sock:', 'host.docker.internal:'+port)
-      : fs.readFileSync(path.join(config, 'docker.conf'), 'utf8')
+    const upstream = fs.readFileSync(path.join(config, 'docker.conf'), 'utf8')
       .replace('studio-server:4170', 'host.docker.internal:' + port);
     fs.writeFileSync(path.join(work, 'gateway.conf'), upstream);
     container = docker('run', '-d', '--rm', '-p', '127.0.0.1::80',
@@ -67,7 +63,7 @@ try {
       return route.fulfill({ status: 200, body: 'Logged out', contentType: 'text/html' });
     }
     const headers = admin ? {
-      host:url.host, 'x-forwarded-proto':'https', 'x-forwarded-host':url.host,
+      host:url.host, 'x-forwarded-proto':'https',
       cookie:await req.headerValue('cookie') || '', ...(req.headers().origin && {origin:req.headers().origin}),
       ...(req.headers()['content-type'] && {'content-type':req.headers()['content-type']})
     } : {
