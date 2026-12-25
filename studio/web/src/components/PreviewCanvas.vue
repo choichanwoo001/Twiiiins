@@ -2,44 +2,41 @@
   <section class="canvas-pane">
     <!-- Canvas Toolbar -->
     <div class="toolbar">
-      <div class="group">
-        <div v-if="!isPrototypeView" class="segmented">
+      <span v-if="isPrototypeView" class="stage-pill">인터랙티브 프로토타입 (샌드박스)</span>
+      <div v-else class="group">
+        <div class="segmented versions" role="group" aria-label="화면 비교">
+          <button v-if="canCompare" :aria-pressed="comparison==='before'" @click="published=false;comparison='before'">변경 전</button>
+          <button v-if="canCompare" :aria-pressed="comparison==='both'" @click="published=false;comparison='both'">나란히 비교</button>
+          <button :aria-pressed="published" title="현재 공개된 twiiiins.com" @click="comparison='draft'; published = true">
+            실시간
+          </button>
+          <button :aria-pressed="!published && comparison==='draft'" title="로컬 코드와 미리보기 데이터" @click="published = false;comparison='draft'">
+            수정 화면
+          </button>
+        </div>
+
+        <div v-if="!published" class="segmented">
           <button :class="{ active: mode === 'browse' }" @click="mode = 'browse'">탐색 모드</button>
           <button :class="{ active: mode === 'select', selectActive: mode === 'select' }" @click="mode = 'select'">
             요소 선택 모드
           </button>
         </div>
 
-        <select v-if="!isPrototypeView" :value="page" @change="onPageChange($event.target.value)" class="page-select">
-          <option value="/">Home (/)</option>
-          <option value="/concerts">Concerts (/concerts)</option>
-          <option value="/news">News (/news)</option>
-          <option value="/about">About (/about)</option>
-          <option value="/projects">Projects (/projects)</option>
-          <option value="/media">Media (/media)</option>
-          <option value="/contact">Contact (/contact)</option>
-          <option value="/shop">Shop (/shop)</option>
-        </select>
-
-        <div v-if="!isPrototypeView" class="segmented">
-          <button :class="{ active: sourceMode === 'live' }" @click="sourceMode = 'live'">실시간 사이트</button>
-          <button :class="{ active: sourceMode === 'mock' }" @click="sourceMode = 'mock'">내장 캔버스</button>
-        </div>
-
-        <span v-if="!isPrototypeView && sourceMode === 'live'" class="bridge-pill" :class="{ online: bridgeConnected }">
+        <span v-if="!published" class="bridge-pill" :class="{ online: bridgeConnected }">
           <span class="b-dot"></span>
-          {{ bridgeConnected ? '브릿지 연결됨' : '로컬 5173 대기 중' }}
+          {{ bridgeConnected ? '브릿지 연결됨' : '미리보기 연결 중' }}
         </span>
 
-        <span v-else class="stage-pill">
-          {{ isPrototypeView ? '인터랙티브 프로토타입 (샌드박스)' : activeJob?.status === 'PREVIEW_READY' ? '격리 프리뷰' : '공개 화면 Editor' }}
-        </span>
+        <a v-else class="open-site" :href="publishedSrc" target="_blank" rel="noopener noreferrer">
+          새 탭에서 열기 ↗
+        </a>
       </div>
 
       <div class="segmented">
         <button :class="{ active: viewport === 'pc' }" @click="viewport = 'pc'">
           PC 1366 <span v-if="viewport === 'pc'" class="scale-tag">{{ Math.round(frameScale * 100) }}%</span>
         </button>
+        <button :class="{ active: viewport === 'tablet' }" @click="viewport = 'tablet'">태블릿 768</button>
         <button :class="{ active: viewport === 'mobile' }" @click="viewport = 'mobile'">모바일 390</button>
       </div>
     </div>
@@ -57,102 +54,39 @@
         ></iframe>
       </div>
 
-      <!-- 2. Live Twiiiins Frontend iframe (true 1366px PC / 390px Mobile viewport scaled to fit) -->
-      <div v-else-if="sourceMode === 'live'" class="live-wrap">
-        <div v-if="!bridgeConnected" class="bridge-tip">
-          실시간 연결: <code>frontend/</code>에서 <code>VITE_STUDIO_BRIDGE=true VITE_DUMMY_DATA=true npm run dev</code> 실행 시 자동 연결됩니다.
+      <div v-else class="preview-wrap">
+        <div v-if="!published && !bridgeConnected" class="bridge-tip">
+          <template v-if="previewUrl">
+            <a :href="draftSrc" target="_blank" rel="noopener noreferrer">새 탭에서 미리보기 인증</a>
+            <button @click="refreshDraft">다시 연결</button>
+          </template>
+          <template v-else>실시간 연결: <code>frontend/</code>에서 <code>VITE_STUDIO_BRIDGE=true VITE_DUMMY_DATA=true npm run dev</code> 실행 시 자동 연결됩니다.</template>
         </div>
-        <div class="scaled-box" :style="scaledBoxStyle">
+        <div class="frames">
+          <div v-if="!published && comparison!=='draft'" class="scaled-box" :style="scaledBoxStyle">
+            <iframe class="paper-frame" :style="scaledIframeStyle" :src="beforeSrc" title="작업 시작 전 화면" sandbox="allow-scripts allow-same-origin"></iframe>
+          </div>
+          <div v-show="comparison!=='before' || published" class="scaled-box" :style="scaledBoxStyle">
+          <!-- Keep the editable page mounted so comparison preserves scroll, form state and tags. -->
           <iframe
-            ref="liveFrame"
+            v-show="!published"
+            ref="draftFrame"
             class="paper-frame"
             :style="scaledIframeStyle"
-            :src="liveBaseUrl + page"
-            title="Twiiiins Live Editor Preview"
-            @load="syncToLiveFrame"
+            :src="draftSrc"
+            title="Twiiiins 수정 화면"
+            @load="syncToDraft"
+          ></iframe>
+          <iframe
+            v-if="published"
+            class="paper-frame"
+            :style="scaledIframeStyle"
+            :src="publishedSrc"
+            title="Twiiiins 실시간 사이트"
+            referrerpolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin"
           ></iframe>
         </div>
-      </div>
-
-      <!-- 3. Built-in Offline Fallback Canvas -->
-      <div
-        v-else
-        class="paper"
-        :class="{ selectMode: mode === 'select', mobile: viewport === 'mobile' }"
-        :style="{ maxWidth: viewport === 'mobile' ? '390px' : '960px' }"
-      >
-        <div class="tw-header">
-          <span class="tw-logo">TWIIIINS</span>
-          <nav class="tw-nav">
-            <button :class="{ current: page === '/about' }" @click="mode === 'browse' && onPageChange('/about')">ABOUT</button>
-            <button :class="{ current: page === '/news' }" @click="mode === 'browse' && onPageChange('/news')">NEWS</button>
-            <button :class="{ current: page === '/concert' }" @click="mode === 'browse' && onPageChange('/concert')">CONCERT</button>
-            <span class="tw-lang">EN / DE</span>
-          </nav>
-        </div>
-
-        <div class="tw-body" :class="{ stacked: viewport === 'mobile' }">
-          <div class="tw-left">
-            <div
-              class="tw-title taggable"
-              :class="{ tagged: isTagged('page-title') }"
-              :style="{ color: pageMeta.color }"
-              @click="onElementClick({ id: 'page-title', label: `페이지 제목 (${pageMeta.title})`, source: `src/views/${pageMeta.file}:14`, isDbBound: false })"
-            >
-              {{ pageMeta.title }}
-            </div>
-            <p
-              class="tw-desc taggable"
-              :class="{ tagged: isTagged('page-desc') }"
-              @click="onElementClick({ id: 'page-desc', label: '페이지 소개 문구', source: `src/views/${pageMeta.file}:18`, isDbBound: false })"
-            >
-              Twiiiins official public page styled with website-design.md tokens.
-            </p>
-          </div>
-
-          <div class="tw-right">
-            <div
-              class="tw-section-head taggable"
-              :class="{ tagged: isTagged('section-head') }"
-              @click="onElementClick({ id: 'section-head', label: 'Upcoming Events 소제목', source: 'src/components/ConcertSection.vue:9', isDbBound: false })"
-            >
-              UPCOMING EVENTS
-            </div>
-
-            <div
-              class="tw-card taggable db-bound"
-              :class="{ tagged: isTagged('db-concert-1') }"
-              @click="onElementClick({ id: 'db-concert-1', label: '공연 카드 #1 (DB 연동)', source: 'src/components/ConcertSection.vue:24', isDbBound: true })"
-            >
-              <div class="tw-card-top">
-                <span>14.12.2026 · 19:30</span>
-                <span class="db-pill">DB 연동</span>
-              </div>
-              <div class="tw-card-title">Berlin Konzerthaus — Chamber Recital</div>
-              <div class="tw-card-sub">Kleiner Saal, Gendarmenmarkt, Berlin</div>
-            </div>
-
-            <div
-              class="tw-card taggable db-bound"
-              :class="{ tagged: isTagged('db-concert-2') }"
-              @click="onElementClick({ id: 'db-concert-2', label: '공연 카드 #2 (DB 연동)', source: 'src/components/ConcertSection.vue:24', isDbBound: true })"
-            >
-              <div class="tw-card-top">
-                <span>22.01.2027 · 20:00</span>
-                <span class="db-pill">DB 연동</span>
-              </div>
-              <div class="tw-card-title">Munich Gasteig HP8 — Winter Duo Evening</div>
-              <div class="tw-card-sub">Isarphilharmonie, Munich</div>
-            </div>
-
-            <button
-              class="tw-btn taggable"
-              :class="{ tagged: isTagged('cta-btn') }"
-              @click="onElementClick({ id: 'cta-btn', label: '공통 문의/티켓 버튼', source: 'src/components/common/BaseButton.vue:1', isDbBound: false })"
-            >
-              CONTACT FOR BOOKING
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -163,26 +97,31 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const props = defineProps({
+  previewUrl: { type: String, default: '' },
   page: { type: String, default: '/concerts' },
   tags: { type: Array, default: () => [] },
   activeJob: { type: Object, default: null }
 });
 
 const emit = defineEmits(['update:page', 'toggle-tag']);
+const published = defineModel('published', { type: Boolean, default: false });
 const mode = ref('select');
 const viewport = ref('pc');
-const sourceMode = ref('live'); // default to live Twiiiins site
+const comparison = ref('draft');
+const canCompare = computed(()=>props.activeJob?.beforeReady && props.activeJob?.checkpoints?.length>1 && props.activeJob.status!=='CANCELLED');
+const beforeSrc = computed(()=>draftBaseUrl+'/__before'+props.page+'?v='+props.activeJob?.id);
+watch(canCompare,can=>{ if(!can) comparison.value='draft'; });
 const bridgeConnected = ref(false);
-const liveFrame = ref(null);
+const draftFrame = ref(null);
 const stageEl = ref(null);
 const stageWidth = ref(960);
 
 const frameDims = computed(() =>
-  viewport.value === 'mobile' ? { w: 390, h: 780 } : { w: 1366, h: 860 }
+  viewport.value === 'mobile' ? { w: 390, h: 780 } : viewport.value === 'tablet' ? {w:768,h:1024} : { w: 1366, h: 860 }
 );
 
 const frameScale = computed(() => {
-  const avail = Math.max(320, stageWidth.value - 48);
+  const avail = Math.max(120,(stageWidth.value - 60) / (comparison.value==='both'?2:1));
   return Math.min(1, avail / frameDims.value.w);
 });
 
@@ -198,80 +137,67 @@ const scaledIframeStyle = computed(() => ({
   transformOrigin: 'top left'
 }));
 
-const liveBaseUrl = (import.meta.env.VITE_TWIIIINS_PREVIEW_URL || 'http://localhost:5173').replace(/\/$/, '');
+const draftBaseUrl = (props.previewUrl || import.meta.env.VITE_TWIIIINS_PREVIEW_URL || 'http://127.0.0.1:5173').replace(/\/$/, '');
+const draftOrigin = new URL(draftBaseUrl, window.location.href).origin;
+const publishedSrc = computed(() => 'https://twiiiins.com' + props.page);
 
 const isPrototypeView = computed(
   () => props.activeJob?.status === 'PROTOTYPE_REVIEW' && Boolean(props.activeJob?.prototypeHtml)
 );
 
-const pageMeta = computed(() => {
-  if (props.page === '/news') return { title: 'NEWS', color: '#943C31', file: 'News.vue' };
-  if (props.page === '/about') return { title: 'ABOUT', color: '#8B4513', file: 'About.vue' };
-  if (props.page === '/projects') return { title: 'PROJECTS', color: '#5B8793', file: 'Projects.vue' };
-  if (props.page === '/contact') return { title: 'CONTACT', color: '#815D47', file: 'Contact.vue' };
-  if (props.page === '/shop') return { title: 'SHOP', color: '#60867E', file: 'Shop.vue' };
-  return { title: 'CONCERT', color: '#9D8963', file: 'Concert.vue' };
+// Let the site router navigate without reloading the iframe on each route update.
+const draftSrc = ref(draftBaseUrl + props.page);
+function refreshDraft() {
+  bridgeConnected.value = false;
+  draftSrc.value = draftBaseUrl + props.page + '?studio=' + Date.now();
+}
+watch(() => props.activeJob?.updatedAt, () => {
+  if (props.previewUrl && ['PREVIEW_READY','CANCELLED'].includes(props.activeJob?.status)) {
+    comparison.value='draft';
+    refreshDraft();
+  }
+});
+watch(isPrototypeView, (showingPrototype) => {
+  bridgeConnected.value = false;
+  if (!showingPrototype) draftSrc.value = draftBaseUrl + props.page;
 });
 
-function isTagged(id) {
-  return props.tags.some((t) => t.id === id);
-}
+watch(() => props.activeJob?.status, (status) => {
+  if (status === 'PREVIEW_READY' || status === 'PROTOTYPE_REVIEW') published.value = false;
+});
 
-function onElementClick(tag) {
-  if (mode.value !== 'select') return;
-  emit('toggle-tag', tag);
-}
-
-function postToLive(payload) {
-  const win = liveFrame.value?.contentWindow;
+function postToDraft(payload) {
+  const win = draftFrame.value?.contentWindow;
   if (!win) return;
-  win.postMessage(payload, '*');
+  win.postMessage(payload, draftOrigin);
 }
 
-function syncToLiveFrame() {
-  postToLive({ type: 'STUDIO_SET_MODE', mode: mode.value });
-  postToLive({ type: 'STUDIO_SYNC_TAGS', tagIds: props.tags.map((t) => t.id) });
-}
-
-function onPageChange(nextPath) {
-  emit('update:page', nextPath);
-  if (sourceMode.value === 'live' && bridgeConnected.value) {
-    postToLive({ type: 'STUDIO_NAVIGATE', path: nextPath });
-  }
+function syncToDraft() {
+  postToDraft({ type: 'STUDIO_SET_MODE', mode: mode.value });
+  postToDraft({ type: 'STUDIO_SYNC_TAGS', tagIds: props.tags.map((t) => t.id) });
 }
 
 function onBridgeMessage(event) {
+  if (event.origin !== draftOrigin || !draftFrame.value || event.source !== draftFrame.value.contentWindow) return;
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'STUDIO_BRIDGE_READY') {
     bridgeConnected.value = true;
-    syncToLiveFrame();
-  } else if (msg.type === 'STUDIO_ELEMENT_CLICKED' && msg.tag) {
+    syncToDraft();
+  } else if (!published.value && msg.type === 'STUDIO_ELEMENT_CLICKED' && msg.tag) {
     emit('toggle-tag', msg.tag);
   } else if (msg.type === 'STUDIO_ROUTE_CHANGED' && typeof msg.path === 'string') {
-    if (!/^\/(admin|login)/i.test(msg.path) && msg.path !== props.page) {
+    if (/^\/(?!\/|admin|login|team|dev|newsletter)/i.test(msg.path) && msg.path !== props.page) {
       emit('update:page', msg.path);
     }
   }
 }
 
-watch(mode, () => {
-  if (sourceMode.value === 'live') postToLive({ type: 'STUDIO_SET_MODE', mode: mode.value });
-});
-
+watch(mode, () => postToDraft({ type: 'STUDIO_SET_MODE', mode: mode.value }));
 watch(
-  () => props.tags,
-  () => {
-    if (sourceMode.value === 'live') {
-      postToLive({ type: 'STUDIO_SYNC_TAGS', tagIds: props.tags.map((t) => t.id) });
-    }
-  },
-  { deep: true }
+  () => props.tags.map((tag) => tag.id),
+  (tagIds) => postToDraft({ type: 'STUDIO_SYNC_TAGS', tagIds })
 );
-
-watch(sourceMode, (val) => {
-  if (val !== 'live') bridgeConnected.value = false;
-});
 
 let resizeObs = null;
 
@@ -293,6 +219,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.frames { display:flex; gap:12px; align-items:flex-start }
+.canvas-pane { min-width:0 }
+.toolbar { flex-shrink:0 }
+.bridge-tip a { color: inherit; }
+.bridge-tip button { margin-left: 12px; color: inherit; cursor: pointer; background: transparent; border: 0; }
 .canvas-pane {
   display: flex;
   flex-direction: column;
@@ -340,12 +271,17 @@ onBeforeUnmount(() => {
   background: var(--obs-tag);
   color: #FFF;
 }
-.page-select {
-  background: var(--obs-surface);
-  border: 1px solid var(--obs-border);
-  border-radius: var(--radius-sm);
-  padding: 5px 10px;
+.versions button[aria-pressed="true"] {
+  color: #17171a;
+  background: var(--obs-bronze);
+  font-weight: 600;
+}
+.open-site {
+  color: var(--obs-muted);
   font-size: 11.5px;
+  text-decoration: none;
+}
+.open-site:hover {
   color: var(--obs-text);
 }
 .stage-pill,
@@ -380,7 +316,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   align-items: flex-start;
 }
-.live-wrap {
+.preview-wrap {
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -415,140 +351,5 @@ onBeforeUnmount(() => {
   display: block;
   border: none;
   background: #FFFFFF;
-}
-.paper {
-  width: 100%;
-  background: #FFFFFF;
-  color: #1E1D1D;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  font-family: 'Jost', -apple-system, sans-serif;
-  transition: max-width 0.2s ease;
-}
-.tw-header {
-  padding: 18px 24px;
-  border-bottom: 1px solid #E0E0E0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.tw-logo {
-  letter-spacing: 0.18em;
-  font-weight: 300;
-  font-size: 18px;
-}
-.tw-nav {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-}
-.tw-nav button {
-  background: none;
-  border: none;
-  color: #555;
-  padding: 0;
-}
-.tw-nav button.current {
-  color: #1E1D1D;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.tw-lang {
-  color: #815D47;
-}
-.tw-body {
-  padding: 32px 28px;
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 32px;
-}
-.tw-body.stacked {
-  grid-template-columns: 1fr;
-  gap: 20px;
-}
-.tw-title {
-  font-size: 38px;
-  font-weight: 400;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  display: inline-block;
-  padding: 4px 6px;
-  border-radius: 4px;
-}
-.tw-desc {
-  margin-top: 14px;
-  font-size: 13px;
-  color: #666;
-  padding: 4px 6px;
-  border-radius: 4px;
-}
-.tw-right {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.tw-section-head {
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  color: #555;
-  border-bottom: 1px solid #E0E0E0;
-  padding: 4px 4px 8px;
-}
-.tw-card {
-  padding: 14px 16px;
-  background: #F8F8F8;
-  border: 1px solid #E0E0E0;
-  border-radius: 6px;
-}
-.tw-card-top {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #555;
-  margin-bottom: 4px;
-}
-.db-pill {
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #DBEAFE;
-  color: #1D4ED8;
-}
-.tw-card-title {
-  font-size: 15px;
-  font-weight: 500;
-  color: #1E1D1D;
-}
-.tw-card-sub {
-  font-size: 12.5px;
-  color: #666;
-}
-.tw-btn {
-  align-self: flex-start;
-  margin-top: 6px;
-  padding: 10px 20px;
-  border: 1px solid #815D47;
-  background: #FFFFFF;
-  color: #815D47;
-  font-size: 12px;
-  letter-spacing: 0.1em;
-}
-.selectMode .taggable {
-  cursor: crosshair;
-  transition: outline 0.12s ease, background-color 0.12s ease;
-}
-.selectMode .taggable:hover {
-  outline: 2px dashed #815D47;
-  outline-offset: 3px;
-}
-.selectMode .taggable.db-bound:hover {
-  outline-color: #2563EB;
-}
-.selectMode .taggable.tagged {
-  outline: 2px solid #943C31;
-  outline-offset: 3px;
-  background-color: rgba(148, 60, 49, 0.06);
 }
 </style>

@@ -1,14 +1,20 @@
 async function request(url, options = {}) {
   const res = await fetch(url, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...options,
+    credentials: 'same-origin',
+    redirect: 'manual',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.message || data.error || `HTTP ${res.status}`);
-    err.status = res.status;
+  const redirected = res.type === 'opaqueredirect' || !res.headers.get('content-type')?.includes('application/json');
+  const data = redirected ? {} : await res.json().catch(() => ({}));
+  if (!res.ok || redirected) {
+    const err = new Error(data.message || data.error || (redirected ? '로그인 상태를 다시 확인해 주세요.' : 'HTTP ' + res.status));
+    err.status = redirected ? 401 : res.status;
     err.data = data;
+    if ((err.status === 401 && data.error !== 'INVALID_CREDENTIALS') || ['ADMIN_ONLY', 'HOST_DENIED', 'ACCESS_UNAVAILABLE'].includes(data.error)) {
+      window.dispatchEvent(new CustomEvent('studio-auth-error', { detail: err }));
+    }
     throw err;
   }
   return data;
@@ -19,6 +25,8 @@ export const studioApi = {
   login: (username, password) =>
     request('/api/studio/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () => request('/api/studio/auth/logout', { method: 'POST' }),
+  chat: (payload) => request('/api/studio/chat', { method: 'POST', body: JSON.stringify(payload) }),
+  job: id => request('/api/studio/jobs/'+id),
   listJobs: () => request('/api/studio/jobs'),
   createJob: (payload) => request('/api/studio/jobs', { method: 'POST', body: JSON.stringify(payload) }),
   sendMessage: (jobId, payload) =>

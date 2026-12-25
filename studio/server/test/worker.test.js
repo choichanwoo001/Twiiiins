@@ -74,8 +74,8 @@ test('StudioWorker.runQualityGate retries up to 3 times and escalates on persist
   assert.equal(failResult.attempts, 3);
 });
 
-test('StudioWorker.publishApprovedJob stays dry-run unless STUDIO_GIT_PUSH_ENABLED=true', async () => {
-  const worker = new StudioWorker({ repoRoot: os.tmpdir(), gitPushEnabled: false });
+test('StudioWorker.publishApprovedJob cannot push even if the old push flag is set', async () => {
+  const worker = new StudioWorker({ repoRoot: os.tmpdir(), gitPushEnabled: true, runCommand: () => assert.fail('unexpected Git mutation') });
   const res = await worker.publishApprovedJob({
     jobId: 'job-1',
     summary: '공연 제목 여백 확대',

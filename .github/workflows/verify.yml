@@ -91,9 +91,30 @@ jobs:
             frontend/.cache
             .local/test-artifacts
           retention-days: 14
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - name: Studio approval, recovery and isolated login flows
+        run: |
+          npm --prefix frontend ci
+          npm --prefix studio/server ci
+          npm --prefix studio/web ci
+          (cd frontend && npx playwright install --with-deps chromium)
+          npm --prefix studio/server test
+          npm --prefix studio/web run build -- --outDir dist-local
+          node studio/server/test/workflow-browser.mjs
+          node studio/server/src/supervisor.js build
+          node studio/server/test/access-browser.mjs
+          node studio/server/src/supervisor.js build-admin
+          node studio/server/test/access-browser.mjs --admin
   required:
     if: always()
-    needs: [backend, frontend, integration]
+    needs: [backend, frontend, integration, studio]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject skipped, cancelled or failed validation

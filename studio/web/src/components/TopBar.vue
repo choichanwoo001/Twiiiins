@@ -2,31 +2,28 @@
   <header class="topbar">
     <div class="left">
       <span class="wordmark">TWIIIINS STUDIO</span>
-      <span class="domain">studio.twiiiins.com</span>
 
       <span class="lock-pill" :class="{ locked: lock.locked }">
         <span class="dot"></span>
-        <span v-if="lock.locked">작업 잠금 활성 · {{ lock.lock?.owner }}</span>
+        <span v-if="lock.locked">진행 중 · {{ lock.lock?.owner }}</span>
         <span v-else>대기 중 · 새 작업 시작 가능</span>
       </span>
     </div>
 
     <div class="right">
+      <span v-if="user.email" class="identity" :title="user.email">관리자 · {{ user.email }}</span>
+      <button class="btn-ghost" @click="$emit('history')">작업 이력</button>
       <button v-if="activeJob" class="btn-ghost" @click="$emit('new-job')" :disabled="lock.locked" :title="lock.locked ? '진행 중인 작업을 완료하거나 취소한 뒤 새 작업을 시작할 수 있어요' : ''">
         + 새 작업
       </button>
 
       <button
-        v-if="user.role === 'DEVELOPER' && lock.locked"
+        v-if="user.role === 'DEVELOPER' && lock.locked && !lock.job?.workflow"
         class="btn-warn"
         @click="$emit('force-unlock')"
       >
         잠금 강제 해제
       </button>
-
-      <span class="user-badge" :class="{ dev: user.role === 'DEVELOPER' }">
-        {{ user.displayName }} · {{ user.role === 'DEVELOPER' ? '개발자' : '편집자' }}
-      </span>
 
       <button class="btn-ghost" @click="$emit('logout')">로그아웃</button>
     </div>
@@ -39,7 +36,7 @@ defineProps({
   lock: { type: Object, required: true },
   activeJob: { type: Object, default: null }
 });
-defineEmits(['logout', 'force-unlock', 'new-job']);
+defineEmits(['history','logout', 'force-unlock', 'new-job']);
 </script>
 
 <style scoped>
@@ -60,18 +57,19 @@ defineEmits(['logout', 'force-unlock', 'new-job']);
   align-items: center;
   gap: 10px;
 }
+.identity {
+  font-size: 12px;
+  color: var(--obs-muted);
+  max-width: 24vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wordmark {
   font-family: 'Jost', sans-serif;
   font-size: 13px;
   letter-spacing: 0.2em;
   color: var(--obs-text);
-}
-.domain {
-  font-size: 11px;
-  color: var(--obs-subtle);
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--obs-border);
 }
 .lock-pill {
   display: inline-flex;
@@ -97,18 +95,6 @@ defineEmits(['logout', 'force-unlock', 'new-job']);
 }
 .lock-pill.locked .dot {
   background: var(--obs-bronze);
-}
-.user-badge {
-  font-size: 11.5px;
-  color: var(--obs-muted);
-  padding: 4px 9px;
-  border-radius: var(--radius-sm);
-  background: var(--obs-bg);
-  border: 1px solid var(--obs-border);
-}
-.user-badge.dev {
-  color: var(--obs-warning);
-  border-color: rgba(245, 158, 11, 0.35);
 }
 .btn-ghost {
   background: transparent;
@@ -137,4 +123,5 @@ defineEmits(['logout', 'force-unlock', 'new-job']);
   font-size: 12px;
   font-weight: 500;
 }
+@media(max-width:760px) { .lock-pill,.identity{display:none} .wordmark{font-size:10px} .topbar{padding:0 8px} .right{gap:4px} .btn-ghost{padding:5px;white-space:nowrap} }
 </style>

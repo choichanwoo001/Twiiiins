@@ -2,3 +2,9 @@ node_modules/
 dist/
 data/
 .env
+.env.access
+run/
+
+dist-local/
+
+dist-admin/
